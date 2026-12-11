@@ -15,3 +15,10 @@ export const listVideosQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(12),
 });
+
+export const masterQuerySchema = z.object({
+  videosPerCategory: z.coerce.number().int().min(0).max(50).default(12),
+  category: slug.optional(),
+  coursesPage: z.coerce.number().int().min(1).default(1),
+  coursesPerPage: z.coerce.number().int().min(1).max(100).default(20),
+});

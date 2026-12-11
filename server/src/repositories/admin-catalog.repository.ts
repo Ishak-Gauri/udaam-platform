@@ -133,6 +133,8 @@ export interface AdminVideoRow extends RowDataPacket {
   topic: string | null;
   duration_sec: number;
   video_path: string | null;
+  external_url: string | null;
+  external_provider: string | null;
   thumbnail_path: string | null;
   file_size_bytes: number | null;
   mime_type: string | null;
@@ -144,7 +146,7 @@ export interface AdminVideoRow extends RowDataPacket {
 
 const SELECT_VIDEO = `
   SELECT v.id, v.category_id, c.name AS category_name, c.color AS category_color, v.title, v.slug, v.description, v.topic,
-         v.duration_sec, v.video_path, v.thumbnail_path, v.file_size_bytes, v.mime_type, v.status,
+         v.duration_sec, v.video_path, v.external_url, v.external_provider, v.thumbnail_path, v.file_size_bytes, v.mime_type, v.status,
          v.published_at, v.created_at, v.updated_at
   FROM videos v
   JOIN categories c ON c.id = v.category_id`;
@@ -162,11 +164,16 @@ export async function adminListVideos(f: {
   search?: string;
   categoryId?: number;
   status?: "draft" | "published";
+  /** true = only videos with an uploaded file, false = only without */
+  hasFile?: boolean;
   sort?: VideoSort;
   page: number;
   limit: number;
 }) {
   const where: string[] = [];
+  // "has file" = playable: an uploaded file OR a video link
+  if (f.hasFile !== undefined)
+    where.push(f.hasFile ? "(v.video_path IS NOT NULL OR v.external_url IS NOT NULL)" : "(v.video_path IS NULL AND v.external_url IS NULL)");
   const params: SqlParam[] = [];
   if (f.categoryId) {
     where.push("v.category_id = ?");
@@ -227,6 +234,8 @@ export interface VideoInput {
   topic: string | null;
   durationSec: number;
   status: "draft" | "published";
+  /** undefined = leave as is; null = remove the link; object = use this link (and drop any uploaded file) */
+  link?: { url: string; provider: string } | null;
 }
 
 export interface VideoFileInput {
@@ -238,11 +247,12 @@ export interface VideoFileInput {
 
 export async function insertVideo(v: VideoInput, files: VideoFileInput, createdBy: number, db?: PoolConnection) {
   const r = await execute(
-    `INSERT INTO videos (category_id, title, slug, description, topic, duration_sec, video_path, thumbnail_path,
-                         file_size_bytes, mime_type, status, published_at, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${v.status === "published" ? "UTC_TIMESTAMP()" : "NULL"}, ?)`,
-    [v.categoryId, v.title, v.slug, v.description, v.topic, v.durationSec, files.videoPath ?? null,
-     files.thumbnailPath ?? null, files.fileSizeBytes ?? null, files.mimeType ?? null, v.status, createdBy],
+    `INSERT INTO videos (category_id, title, slug, description, topic, duration_sec, video_path, external_url, external_provider,
+                         thumbnail_path, file_size_bytes, mime_type, status, published_at, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${v.status === "published" ? "UTC_TIMESTAMP()" : "NULL"}, ?)`,
+    [v.categoryId, v.title, v.slug, v.description, v.topic, v.durationSec, v.link ? null : (files.videoPath ?? null),
+     v.link?.url ?? null, v.link?.provider ?? null,
+     files.thumbnailPath ?? null, v.link ? null : (files.fileSizeBytes ?? null), v.link ? null : (files.mimeType ?? null), v.status, createdBy],
     db,
   );
   return r.insertId;
@@ -255,9 +265,16 @@ export async function updateVideo(id: number, v: VideoInput, files: VideoFileInp
     "published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, UTC_TIMESTAMP()) ELSE published_at END",
   ];
   const params: SqlParam[] = [v.categoryId, v.title, v.slug, v.description, v.topic, v.durationSec, v.status, v.status];
-  if (files.videoPath !== undefined) {
-    sets.push("video_path = ?", "file_size_bytes = ?", "mime_type = ?");
-    params.push(files.videoPath, files.fileSizeBytes ?? null, files.mimeType ?? null);
+  if (v.link) {
+    // Switching to a link: store it and drop the uploaded file (the service deletes the file afterwards).
+    sets.push("external_url = ?", "external_provider = ?", "video_path = NULL", "file_size_bytes = NULL", "mime_type = NULL");
+    params.push(v.link.url, v.link.provider);
+  } else {
+    if (v.link === null) sets.push("external_url = NULL", "external_provider = NULL");
+    if (files.videoPath !== undefined) {
+      sets.push("video_path = ?", "file_size_bytes = ?", "mime_type = ?");
+      params.push(files.videoPath, files.fileSizeBytes ?? null, files.mimeType ?? null);
+    }
   }
   if (files.thumbnailPath !== undefined) {
     sets.push("thumbnail_path = ?");
@@ -325,12 +342,17 @@ export async function dashboardCounts() {
   };
 }
 
-export async function videosPerCategory() {
-  return query<RowDataPacket & { name: string; total: number; published: number }>(
-    `SELECT c.name,
+/** The biggest courses for the dashboard (top N by number of videos). */
+export async function videosPerCategory(limit = 8) {
+  return query<RowDataPacket & { id: number; name: string; color: string; is_active: boolean; total: number; published: number; users: number }>(
+    `SELECT c.id, c.name, c.color, c.is_active,
             (SELECT COUNT(*) FROM videos v WHERE v.category_id = c.id) AS total,
-            (SELECT COUNT(*) FROM videos v WHERE v.category_id = c.id AND v.status = 'published') AS published
-     FROM categories c ORDER BY c.sort_order, c.name`,
+            (SELECT COUNT(*) FROM videos v WHERE v.category_id = c.id AND v.status = 'published') AS published,
+            (SELECT COUNT(*) FROM user_category_access a WHERE a.category_id = c.id) AS users
+     FROM categories c
+     ORDER BY total DESC, c.sort_order, c.name
+     LIMIT ?`,
+    [limit],
   );
 }
 

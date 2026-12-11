@@ -993,6 +993,34 @@
               ]
             }
           }
+        },
+        {
+          "name": "Bulk publish videos",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/videos/bulk",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "videos",
+                "bulk"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ids\": [\n    1,\n    2,\n    3\n  ],\n  \"action\": \"publish\"\n}"
+            }
+          }
         }
       ]
     },
@@ -1017,6 +1045,174 @@
               ]
             },
             "description": "401 if not logged in, 403 if the member has no access to the course."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Access requests",
+      "item": [
+        {
+          "name": "User: request a video",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/member/access-requests",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "member",
+                "access-requests"
+              ]
+            },
+            "description": "Log in as a member first (Member login).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"scope\": \"video\",\n  \"videoId\": 5,\n  \"message\": \"Please give me access\"\n}"
+            }
+          }
+        },
+        {
+          "name": "User: my requests",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/member/access-requests",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "member",
+                "access-requests"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Admin: pending requests",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/access-requests?status=pending&page=1&limit=12",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "access-requests"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "pending"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "12"
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "\"Log in as admin first.\""
+            }
+          }
+        },
+        {
+          "name": "Admin: pending count",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin/access-requests/pending-count",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "access-requests",
+                "pending-count"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Admin: approve (single video)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/access-requests/1/approve",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "access-requests",
+                "1",
+                "approve"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"grant\": \"video\",\n  \"expiresAt\": null,\n  \"note\": \"Approved\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Admin: reject",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/access-requests/1/reject",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "access-requests",
+                "1",
+                "reject"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Not available for your plan\"\n}"
+            }
           }
         }
       ]

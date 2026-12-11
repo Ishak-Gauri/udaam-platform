@@ -8,6 +8,9 @@ export interface MemberRow extends RowDataPacket {
   email: string;
   phone: string | null;
   password_hash: string;
+  /** Old-site hash (md5/sha1/sha256) for imported users who have not logged in yet. */
+  legacy_password: string | null;
+  legacy_password_algo: string | null;
   status: "active" | "inactive";
   last_login_at: Date | null;
   created_at: Date;
@@ -22,7 +25,7 @@ export interface MemberAccessRow extends RowDataPacket {
   expires_at: Date | null;
 }
 
-const SELECT_MEMBER = `SELECT id, name, username, email, phone, password_hash, status, last_login_at, created_at FROM users`;
+const SELECT_MEMBER = `SELECT id, name, username, email, phone, password_hash, legacy_password, legacy_password_algo, status, last_login_at, created_at FROM users`;
 
 export async function findMemberById(id: number) {
   return (await query<MemberRow>(`${SELECT_MEMBER} WHERE id = ? LIMIT 1`, [id]))[0];
@@ -30,6 +33,11 @@ export async function findMemberById(id: number) {
 
 export async function findMemberByLogin(login: string) {
   return (await query<MemberRow>(`${SELECT_MEMBER} WHERE username = ? OR email = ? LIMIT 1`, [login, login]))[0];
+}
+
+/** Imported members can also sign in with their old-site username (may match more than one user). */
+export async function findMembersByLegacyUsername(login: string) {
+  return query<MemberRow>(`${SELECT_MEMBER} WHERE legacy_username = ? ORDER BY status = 'active' DESC, id LIMIT 5`, [login]);
 }
 
 export async function memberExists(username: string, email: string, exceptId?: number) {
@@ -40,9 +48,16 @@ export async function memberExists(username: string, email: string, exceptId?: n
   return rows.length > 0;
 }
 
-export async function listMembers(f: { search?: string; status?: string; page: number; limit: number }) {
+export async function listMembers(f: { search?: string; status?: string; categoryId?: number; page: number; limit: number }) {
   const where: string[] = [];
   const params: SqlParam[] = [];
+  if (f.categoryId) {
+    // Users with current access to this course (uses idx_access_category_user)
+    where.push(`EXISTS (SELECT 1 FROM user_category_access ca
+                        WHERE ca.user_id = u.id AND ca.category_id = ?
+                          AND (ca.expires_at IS NULL OR ca.expires_at > UTC_TIMESTAMP()))`);
+    params.push(f.categoryId);
+  }
   if (f.status) {
     where.push("u.status = ?");
     params.push(f.status);
@@ -95,7 +110,12 @@ export async function updateMember(
 }
 
 export async function updateMemberPassword(id: number, hash: string, db?: PoolConnection) {
-  await execute("UPDATE users SET password_hash = ? WHERE id = ?", [hash, id], db);
+  // A new password always replaces any old-site hash left from the import.
+  await execute(
+    "UPDATE users SET password_hash = ?, legacy_password = NULL, legacy_password_algo = NULL WHERE id = ?",
+    [hash, id],
+    db,
+  );
 }
 
 export async function touchMemberLogin(id: number) {

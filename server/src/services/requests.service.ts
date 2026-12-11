@@ -3,6 +3,7 @@ import { adminFindCategory, adminFindVideo } from "../repositories/admin-catalog
 import { writeAudit } from "../repositories/audit.repository.js";
 import { canWatchVideo, findMemberById, hasCategoryAccess } from "../repositories/member.repository.js";
 import {
+  countByStatus,
   countPending,
   findPendingDuplicate,
   findRequest,
@@ -97,11 +98,12 @@ export async function myRequests(userId: number) {
 
 // ---- Admin side -------------------------------------------------------------
 
-export async function list(f: { status?: RequestStatus; search?: string; page: number; limit: number }) {
-  const { rows, total } = await listRequests(f);
+export async function list(f: { status?: RequestStatus; search?: string; categoryId?: number; page: number; limit: number }) {
+  const [{ rows, total }, counts] = await Promise.all([listRequests(f), countByStatus(f.categoryId)]);
   return {
     items: rows.map(toRequest),
     pagination: { page: f.page, limit: f.limit, total, totalPages: Math.max(1, Math.ceil(total / f.limit)) },
+    counts,
   };
 }
 
@@ -162,4 +164,35 @@ export async function reject(id: number, note: string | null, adminId: number, i
     ip,
   });
   return toRequest((await findRequest(id))!);
+}
+
+/**
+ * Approve or reject many requests at once. Approve gives each user what they asked for
+ * (single video, or whole course when the video no longer exists).
+ */
+export async function bulk(
+  ids: number[],
+  action: "approve" | "reject",
+  opts: { expiresAt: Date | null; note: string | null },
+  adminId: number,
+  ip?: string,
+) {
+  let done = 0;
+  const skipped: { id: number; reason: string }[] = [];
+  for (const id of [...new Set(ids)]) {
+    try {
+      if (action === "reject") {
+        await reject(id, opts.note, adminId, ip);
+      } else {
+        const r = await findRequest(id);
+        if (!r) throw AppError.notFound("Request not found");
+        const grant = r.scope === "video" && r.video_id ? "video" : "course";
+        await approve(id, { grant, expiresAt: opts.expiresAt, note: opts.note }, adminId, ip);
+      }
+      done++;
+    } catch (err) {
+      skipped.push({ id, reason: err instanceof AppError ? err.message : "Failed" });
+    }
+  }
+  return { done, skipped };
 }

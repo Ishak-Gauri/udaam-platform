@@ -67,12 +67,22 @@ export async function listRequestsForUser(userId: number) {
   return query<RequestRow>(`${SELECT_REQUEST} WHERE r.user_id = ? ORDER BY r.created_at DESC LIMIT 100`, [userId]);
 }
 
-export async function listRequests(f: { status?: RequestStatus; search?: string; page: number; limit: number }) {
+export async function listRequests(f: {
+  status?: RequestStatus;
+  search?: string;
+  categoryId?: number;
+  page: number;
+  limit: number;
+}) {
   const where: string[] = [];
   const params: SqlParam[] = [];
   if (f.status) {
     where.push("r.status = ?");
     params.push(f.status);
+  }
+  if (f.categoryId) {
+    where.push("r.category_id = ?");
+    params.push(f.categoryId);
   }
   if (f.search) {
     const term = `%${f.search.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
@@ -99,6 +109,20 @@ export async function listRequests(f: { status?: RequestStatus; search?: string;
 
 export async function findRequest(id: number, db?: PoolConnection) {
   return (await query<RequestRow>(`${SELECT_REQUEST} WHERE r.id = ? LIMIT 1${db ? " FOR UPDATE" : ""}`, [id], db))[0];
+}
+
+/** Number of requests per status (for the tab badges), optionally for one course. */
+export async function countByStatus(categoryId?: number) {
+  const rows = await query<RowDataPacket & { status: RequestStatus; n: number }>(
+    `SELECT status, COUNT(*) AS n FROM access_requests ${categoryId ? "WHERE category_id = ?" : ""} GROUP BY status`,
+    categoryId ? [categoryId] : [],
+  );
+  const out = { pending: 0, approved: 0, rejected: 0, all: 0 };
+  for (const r of rows) {
+    out[r.status] = Number(r.n);
+    out.all += Number(r.n);
+  }
+  return out;
 }
 
 export async function countPending() {

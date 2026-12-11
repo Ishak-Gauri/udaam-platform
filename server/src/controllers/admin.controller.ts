@@ -6,6 +6,7 @@ import * as requests from "../services/requests.service.js";
 import { ok } from "../utils/http.js";
 import {
   approveRequestSchema,
+  bulkRequestSchema,
   bulkVideoSchema,
   rejectRequestSchema,
   requestListQuery,
@@ -143,8 +144,8 @@ export async function bulkVideos(req: Request, res: Response) {
 // ---- Access requests ----
 export async function listRequests(req: Request, res: Response) {
   const q = requestListQuery.parse(req.query);
-  const { items, pagination } = await requests.list(q);
-  return ok(res, items, 200, { pagination });
+  const { items, pagination, counts } = await requests.list(q);
+  return ok(res, items, 200, { pagination, counts });
 }
 
 export async function pendingRequestCount(_req: Request, res: Response) {
@@ -161,4 +162,9 @@ export async function rejectRequest(req: Request, res: Response) {
   const { id } = idParamSchema.parse(req.params);
   const { note } = rejectRequestSchema.parse(req.body);
   return ok(res, await requests.reject(id, note, adminId(req), req.ip));
+}
+
+export async function bulkRequests(req: Request, res: Response) {
+  const { ids, action, expiresAt, note } = bulkRequestSchema.parse(req.body);
+  return ok(res, await requests.bulk(ids, action, { expiresAt, note }, adminId(req), req.ip));
 }

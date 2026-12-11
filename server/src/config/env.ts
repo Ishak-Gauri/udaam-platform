@@ -3,7 +3,13 @@ import { z } from "zod";
 const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   PORT: z.coerce.number().int().positive().default(5000),
-  CLIENT_ORIGIN: z.string().url().default("http://localhost:3000"),
+  // Sites allowed to call this API with cookies. Comma-separated, first one is the main
+  // site (used in reset-password links). Example: http://localhost:3000,http://localhost
+  CLIENT_ORIGIN: z
+    .string()
+    .default("http://localhost:3000")
+    .transform((v) => v.split(",").map((o) => o.trim().replace(/\/$/, "")).filter(Boolean))
+    .pipe(z.array(z.string().url()).min(1)),
 
   DB_HOST: z.string().min(1).default("127.0.0.1"),
   DB_PORT: z.coerce.number().int().positive().default(3306),
@@ -39,6 +45,10 @@ if (!parsed.success) {
 
 export const env = {
   ...parsed.data,
+  /** All allowed site origins (Next.js site, PHP site, …). */
+  CLIENT_ORIGINS: parsed.data.CLIENT_ORIGIN,
+  /** Main site, used for links in emails. */
+  CLIENT_ORIGIN: parsed.data.CLIENT_ORIGIN[0]!,
   API_PUBLIC_URL: (parsed.data.API_PUBLIC_URL ?? `http://localhost:${parsed.data.PORT}`).replace(/\/$/, ""),
 };
 export const isProd = env.NODE_ENV === "production";

@@ -23,7 +23,7 @@ export function createApp() {
   );
   app.use(
     cors({
-      origin: env.CLIENT_ORIGIN, // exactly one allowed origin
+      origin: env.CLIENT_ORIGINS, // only the listed sites (Next.js site, PHP site)
       credentials: true, // allow the auth cookies
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
       allowedHeaders: ["Content-Type"],

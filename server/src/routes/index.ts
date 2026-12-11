@@ -5,9 +5,10 @@ import * as catalogCtrl from "../controllers/catalog.controller.js";
 import { health } from "../controllers/health.controller.js";
 import * as mediaCtrl from "../controllers/media.controller.js";
 import * as memberCtrl from "../controllers/member-auth.controller.js";
+import * as siteCtrl from "../controllers/site.controller.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { requireMember } from "../middleware/member-auth.js";
-import { authLimiter, loginLimiter } from "../middleware/security.js";
+import { authLimiter, loginLimiter, publicRead } from "../middleware/security.js";
 import { videoUpload } from "../middleware/upload.js";
 
 export const apiRouter = Router();
@@ -37,14 +38,21 @@ apiRouter.post("/member/access-requests", requireMember, authLimiter, memberCtrl
 apiRouter.get("/member/access-requests", requireMember, memberCtrl.myAccessRequests);
 
 // ---- Public catalogue (published videos, active categories) ----
-apiRouter.get("/categories", catalogCtrl.listCategories);
-apiRouter.get("/categories/:slug", catalogCtrl.getCategory);
-apiRouter.get("/videos", catalogCtrl.listVideos);
-apiRouter.get("/videos/:slug", catalogCtrl.getVideo);
+// One-call public feed for website integrations: GET /api/v1/admin
+// Registered BEFORE the "/admin" router below, so this exact path is public and only returns
+// published courses/videos. Everything under /admin/... still needs an admin login.
+apiRouter.get("/admin", publicRead, catalogCtrl.master);
+apiRouter.get("/master", publicRead, catalogCtrl.master); // old name, kept so existing links keep working
+apiRouter.get("/categories", publicRead, catalogCtrl.listCategories);
+apiRouter.get("/categories/:slug", publicRead, catalogCtrl.getCategory);
+apiRouter.get("/videos", publicRead, catalogCtrl.listVideos);
+apiRouter.get("/videos/:slug", publicRead, catalogCtrl.getVideo);
+apiRouter.get("/site/home", publicRead, siteCtrl.publicHome); // home page featured block
 
 // ---- Media files ----
-apiRouter.get("/media/thumbnails/:file", mediaCtrl.thumbnail);
+apiRouter.get("/media/thumbnails/:file", publicRead, mediaCtrl.thumbnail);
 apiRouter.get("/media/videos/:id/stream", mediaCtrl.stream); // access checked inside
+apiRouter.get("/media/videos/:id/play", mediaCtrl.play); // file or YouTube/Vimeo/Drive embed, access checked inside
 
 // ---- Admin panel API (every route needs an admin session) ----
 // Roles: super_admin and admin can do everything; editor can create/edit
@@ -54,6 +62,10 @@ admin.use(requireAuth);
 const manager = requireRole("super_admin", "admin");
 
 admin.get("/dashboard", adminCtrl.dashboard);
+
+// Website content (home page featured session)
+admin.get("/site/home", siteCtrl.adminHome);
+admin.put("/site/home", manager, siteCtrl.saveHome);
 
 admin.get("/categories", adminCtrl.listCategories);
 admin.get("/categories/options", adminCtrl.categoryOptions);
@@ -77,6 +89,7 @@ admin.put("/users/:id", manager, adminCtrl.updateUser);
 
 admin.get("/access-requests", manager, adminCtrl.listRequests);
 admin.get("/access-requests/pending-count", adminCtrl.pendingRequestCount);
+admin.post("/access-requests/bulk", manager, adminCtrl.bulkRequests);
 admin.post("/access-requests/:id/approve", manager, adminCtrl.approveRequest);
 admin.post("/access-requests/:id/reject", manager, adminCtrl.rejectRequest);
 

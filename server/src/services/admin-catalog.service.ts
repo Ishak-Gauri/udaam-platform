@@ -29,7 +29,9 @@ import {
 } from "../repositories/admin-catalog.repository.js";
 import { writeAudit } from "../repositories/audit.repository.js";
 import { countPending } from "../repositories/request.repository.js";
+import * as requests from "./requests.service.js";
 import { keyFor, removeKey, thumbnailUrl, videoStreamUrl } from "../storage/storage.js";
+import { parseVideoLink, VIDEO_LINK_HELP } from "../utils/video-links.js";
 import { AppError } from "../utils/http.js";
 import type { UploadedFiles } from "../middleware/upload.js";
 
@@ -67,8 +69,12 @@ function toAdminVideo(v: AdminVideoRow) {
     description: v.description,
     topic: v.topic,
     durationSec: v.duration_sec,
-    hasVideoFile: !!v.video_path,
-    videoUrl: videoStreamUrl(v.id, v.video_path),
+    // "hasVideoFile" = can play: an uploaded file or a video link
+    hasVideoFile: !!(v.video_path || v.external_url),
+    source: v.external_url ? ("link" as const) : v.video_path ? ("file" as const) : null,
+    externalUrl: v.external_url,
+    provider: v.external_provider,
+    videoUrl: v.external_url ?? videoStreamUrl(v.id, v.video_path),
     thumbnailUrl: thumbnailUrl(v.thumbnail_path),
     fileSizeBytes: v.file_size_bytes != null ? Number(v.file_size_bytes) : null,
     mimeType: v.mime_type,
@@ -181,15 +187,35 @@ async function assertVideoInput(v: VideoInput, exceptId?: number) {
   if (await videoSlugTaken(v.slug, exceptId)) throw AppError.conflict("Another video already uses this slug");
 }
 
+/** Turns the form's source/externalUrl into a link (or null = use the uploaded file). */
+async function resolveLink(
+  body: { source?: "file" | "link"; externalUrl?: string },
+  files: UploadedFiles,
+): Promise<VideoInput["link"]> {
+  if (body.source === "link") {
+    const parsed = parseVideoLink(body.externalUrl ?? "");
+    if (!parsed) throw AppError.badRequest(`That link can’t be used. ${VIDEO_LINK_HELP}.`);
+    // A file sent together with a link is not needed.
+    if (files.video) {
+      await removeKey(keyFor("videos", files.video.filename));
+      delete files.video;
+    }
+    return { url: parsed.url, provider: parsed.provider };
+  }
+  if (body.source === "file") return null;
+  return undefined;
+}
+
 export async function createVideo(
-  v: VideoInput & { chapters: { title: string; startSec: number }[] },
+  v: VideoInput & { chapters: { title: string; startSec: number }[]; source?: "file" | "link"; externalUrl?: string },
   files: UploadedFiles,
   adminId: number,
   ip?: string,
 ) {
   await assertVideoInput(v);
-  if (v.status === "published" && !files.video) {
-    throw AppError.badRequest("Upload a video file before publishing, or save as draft");
+  v.link = await resolveLink(v, files);
+  if (v.status === "published" && !files.video && !v.link) {
+    throw AppError.badRequest("Upload a video file or paste a video link before publishing, or save as draft");
   }
   const id = await withTransaction(async (conn) => {
     const newId = await insertVideo(v, fileInputs(files), adminId, conn);
@@ -202,7 +228,12 @@ export async function createVideo(
 
 export async function editVideo(
   id: number,
-  v: VideoInput & { chapters: { title: string; startSec: number }[]; removeThumbnail?: boolean },
+  v: VideoInput & {
+    chapters: { title: string; startSec: number }[];
+    removeThumbnail?: boolean;
+    source?: "file" | "link";
+    externalUrl?: string;
+  },
   files: UploadedFiles,
   adminId: number,
   ip?: string,
@@ -210,8 +241,11 @@ export async function editVideo(
   const existing = await adminFindVideo(id);
   if (!existing) throw AppError.notFound("Video not found");
   await assertVideoInput(v, id);
-  if (v.status === "published" && !files.video && !existing.video_path) {
-    throw AppError.badRequest("Upload a video file before publishing, or save as draft");
+  v.link = await resolveLink(v, files);
+  const willHaveMedia =
+    !!v.link || !!files.video || (v.link === undefined ? !!(existing.video_path || existing.external_url) : !!existing.video_path);
+  if (v.status === "published" && !willHaveMedia) {
+    throw AppError.badRequest("Upload a video file or paste a video link before publishing, or save as draft");
   }
 
   const input = fileInputs(files);
@@ -223,7 +257,8 @@ export async function editVideo(
   });
 
   // Old files are deleted only after the database update succeeded.
-  if (input.videoPath !== undefined && existing.video_path !== input.videoPath) await removeKey(existing.video_path);
+  if (v.link && existing.video_path) await removeKey(existing.video_path); // switched to a link
+  else if (input.videoPath !== undefined && existing.video_path !== input.videoPath) await removeKey(existing.video_path);
   if (input.thumbnailPath !== undefined && existing.thumbnail_path !== input.thumbnailPath) {
     await removeKey(existing.thumbnail_path);
   }
@@ -235,7 +270,9 @@ export async function editVideo(
 export async function changeVideoStatus(id: number, status: "draft" | "published", adminId: number, ip?: string) {
   const v = await adminFindVideo(id);
   if (!v) throw AppError.notFound("Video not found");
-  if (status === "published" && !v.video_path) throw AppError.badRequest("Upload a video file before publishing");
+  if (status === "published" && !v.video_path && !v.external_url) {
+    throw AppError.badRequest("Add a video file or link before publishing");
+  }
   await setVideoStatus(id, status);
   await writeAudit({ adminId, action: `video.${status === "published" ? "publish" : "unpublish"}`, entityType: "video", entityId: id, ip });
   return getVideo(id);
@@ -286,19 +323,31 @@ const ACTION_LABELS: Record<string, string> = {
   "user.update": "updated a user",
   "request.approve": "approved access for",
   "request.reject": "rejected a request from",
+  "site.home.update": "updated the home page",
 };
 
 export async function dashboard() {
-  const [counts, perCategory, recent, activity, pendingRequests] = await Promise.all([
+  const [counts, perCategory, recent, activity, pendingRequests, latestRequests] = await Promise.all([
     dashboardCounts(),
-    videosPerCategory(),
-    adminListVideos({ page: 1, limit: 5 }),
+    videosPerCategory(8),
+    adminListVideos({ page: 1, limit: 6 }),
     recentActivity(8),
     countPending(),
+    requests.list({ status: "pending", page: 1, limit: 5 }),
   ]);
   return {
     counts: { ...counts, pendingRequests },
-    perCategory: perCategory.map((r) => ({ name: r.name, total: Number(r.total), published: Number(r.published) })),
+    // Top 8 courses by number of videos (the full list lives on the Courses page).
+    perCategory: perCategory.map((r) => ({
+      id: r.id,
+      name: r.name,
+      color: r.color,
+      isActive: r.is_active,
+      total: Number(r.total),
+      published: Number(r.published),
+      users: Number(r.users),
+    })),
+    latestRequests: latestRequests.items,
     recentVideos: recent.rows.map(toAdminVideo),
     activity: activity.map((a) => {
       let subject: string | null = null;

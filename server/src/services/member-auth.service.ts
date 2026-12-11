@@ -3,6 +3,7 @@ import { env } from "../config/env.js";
 import {
   findMemberById,
   findMemberByLogin,
+  findMembersByLegacyUsername,
   findMemberToken,
   insertMemberToken,
   listAccessFor,
@@ -12,8 +13,9 @@ import {
   revokeMemberTokenByHash,
   toPublicMember,
   touchMemberLogin,
+  updateMemberPassword,
 } from "../repositories/member.repository.js";
-import { getDummyHash, randomToken, sha256, verifyPassword } from "../utils/crypto.js";
+import { getDummyHash, hashPassword, randomToken, sha256, verifyLegacyPassword, verifyPassword } from "../utils/crypto.js";
 import { AppError } from "../utils/http.js";
 import { MEMBER_ROLE, signAccessToken } from "../utils/jwt.js";
 import { logger } from "../utils/logger.js";
@@ -29,9 +31,35 @@ async function profile(userId: number) {
   return toPublicMember(m, access, videoAccess);
 }
 
+type Member = NonNullable<Awaited<ReturnType<typeof findMemberByLogin>>>;
+
+/** Checks a password; for imported users the old-site hash is checked once, then replaced by bcrypt. */
+async function passwordMatches(m: Member, password: string) {
+  if (m.legacy_password && m.legacy_password_algo) {
+    const ok = verifyLegacyPassword(password, m.legacy_password, m.legacy_password_algo);
+    if (ok) await updateMemberPassword(m.id, await hashPassword(password));
+    return ok;
+  }
+  return verifyPassword(password, m.password_hash);
+}
+
 export async function login(username: string, password: string, ctx: RequestContext) {
-  const m = await findMemberByLogin(username.toLowerCase());
-  const valid = await verifyPassword(password, m?.password_hash ?? (await getDummyHash()));
+  const login = username.trim();
+  let m: Member | undefined = await findMemberByLogin(login.toLowerCase());
+  let valid = false;
+  if (m) {
+    valid = await passwordMatches(m, password);
+  } else {
+    // Not a user ID/email: try the old site's username (several people may share one).
+    for (const candidate of await findMembersByLegacyUsername(login)) {
+      if (await passwordMatches(candidate, password)) {
+        m = candidate;
+        valid = true;
+        break;
+      }
+    }
+    if (!valid) await verifyPassword(password, await getDummyHash()); // same timing as a wrong password
+  }
   if (!m || !valid) throw AppError.unauthorized("Incorrect username or password");
   if (m.status !== "active") throw AppError.forbidden("Your account is inactive. Please contact Udaan.");
 

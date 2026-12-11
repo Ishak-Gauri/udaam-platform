@@ -38,7 +38,7 @@ async function assertGrants(grants: Grant[]) {
   }
 }
 
-export async function list(f: { search?: string; status?: string; page: number; limit: number }) {
+export async function list(f: { search?: string; status?: string; categoryId?: number; page: number; limit: number }) {
   const { rows, total } = await listMembers(f);
   const ids = rows.map((r) => r.id);
   const [access, videoAccess] = await Promise.all([listAccessFor(ids), listVideoAccessFor(ids)]);

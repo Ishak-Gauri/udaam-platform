@@ -68,6 +68,9 @@ export const videoBodySchema = z.object({
   topic: optionalText(80),
   durationSec: z.coerce.number().int().min(0).max(24 * 3600).default(0),
   status: z.enum(["draft", "published"]).default("draft"),
+  /** "file" = uploaded file, "link" = YouTube/Vimeo/Drive/direct link (sent as externalUrl) */
+  source: z.enum(["file", "link"]).optional(),
+  externalUrl: z.string().trim().max(500).optional(),
   /** JSON string from the form: [{ "title": "...", "startSec": 0 }] */
   chapters: z
     .string()
@@ -88,6 +91,10 @@ export const videoListQuery = z.object({
   ...pageQuery,
   categoryId: z.coerce.number().int().positive().optional(),
   status: z.enum(["draft", "published"]).optional(),
+  hasFile: z
+    .enum(["1", "0", "true", "false"])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === "1" || v === "true")),
   sort: z.enum(["newest", "oldest", "title", "duration"]).default("newest"),
 });
 
@@ -164,6 +171,8 @@ export const updateUserSchema = z.object({
 export const userListQuery = z.object({
   ...pageQuery,
   status: z.enum(["active", "inactive"]).optional(),
+  /** Only users with current access to this course */
+  categoryId: z.coerce.number().int().positive().optional(),
 });
 
 // ---- Access requests ----
@@ -179,6 +188,14 @@ export const createRequestSchema = z
 export const requestListQuery = z.object({
   ...pageQuery,
   status: z.enum(["pending", "approved", "rejected"]).optional(),
+  categoryId: z.coerce.number().int().positive().optional(),
+});
+
+export const bulkRequestSchema = z.object({
+  ids: z.array(z.coerce.number().int().positive()).min(1).max(200),
+  action: z.enum(["approve", "reject"]),
+  expiresAt,
+  note: optionalText(500),
 });
 
 export const approveRequestSchema = z.object({
