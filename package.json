@@ -3,9 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "dev": "node scripts/run-all.mjs dev",
+    "build": "next build && npm --prefix server run build",
+    "start": "node scripts/run-all.mjs start",
+    "postinstall": "npm --prefix server install",
+    "dev:web": "next dev",
+    "start:web": "next start",
     "lint": "eslint"
   },
   "dependencies": {

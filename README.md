@@ -170,8 +170,7 @@ flowchart LR
 git clone https://github.com/Ishak-Gauri/udaam-platform.git
 cd udaam-platform
 
-npm install            # website + admin panel
-cd server && npm install && cd ..
+npm install            # installs the website and (via postinstall) the API in server/
 ```
 
 ### 2. Configure
@@ -208,12 +207,7 @@ npx tsx --env-file=.env src/scripts/create-admin.ts
 ### 5. Run
 
 ```bash
-# Terminal 1 — API
-cd server
-npm run dev
-
-# Terminal 2 — website
-npm run dev
+npm run dev        # website + admin panel + API together ([web] / [api] in the output)
 ```
 
 | URL | What |
@@ -269,9 +263,10 @@ There is a single admin role, `admin` (migrations 013 and 014).
 
 | Command | Description |
 | --- | --- |
-| `npm run dev` | Development server |
-| `npm run build` | Production build |
-| `npm start` | Run the production build |
+| `npm run dev` | Website + admin panel + API in development (one command) |
+| `npm run build` | Production build of the website and the API |
+| `npm start` | Run both in production (website on `WEB_PORT`, default 4046; API on `PORT` from `server/.env`) |
+| `npm run dev:web` / `start:web` | Website only |
 
 ### API (`server/`)
 
@@ -366,23 +361,23 @@ The API enforces these rules in `GET /media/videos/:id/play` and in the stream e
 
 ## Deployment
 
-Typical setup on a VPS: **PM2** runs both apps and **Nginx** works as a reverse proxy with TLS from Certbot.
+Typical setup on a VPS: **PM2** runs the whole system as one process, and **Nginx** works as a reverse proxy with TLS from Certbot.
 
 ```bash
-# API
-cd server && npm ci && npm run build
-NODE_ENV=production pm2 start dist/server.js --name udaan-api --node-args="--env-file=.env"
-
-# Website
-cd .. && npm ci && npm run build
-pm2 start npm --name udaan-web -- start
-pm2 save
+cd /home/dev/dev.academy.udaan.global
+npm install && npm run build
+pm2 start deploy/ecosystem.config.cjs && pm2 save
+sudo cp deploy/nginx-devacademy.conf /etc/nginx/sites-available/dev.academy.udaan.global
+sudo ln -sf /etc/nginx/sites-available/dev.academy.udaan.global /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d dev.academy.udaan.global
 ```
 
-- Point `NEXT_PUBLIC_API_URL`, `CLIENT_ORIGIN` and `API_PUBLIC_URL` at the real domains **before** you build.
+- Updates: `bash deploy/deploy.sh` (pull, install, build, migrations, reload).
+- Set `.env.production` (`NEXT_PUBLIC_API_URL`) and `server/.env` (`CLIENT_ORIGIN`, `API_PUBLIC_URL`) to the real domain **before** you build.
+- Do not use port 4045 for the website: Next.js refuses it (browsers block it).
 - Back up the database and the `server/uploads` folder regularly.
 - For a step-by-step guide on another XAMPP machine, see [`server/DEPLOY-XAMPP.md`](server/DEPLOY-XAMPP.md).
-- For the Nginx and PM2 details, see section 6 of [`server/API.md`](server/API.md).
 
 ## Troubleshooting
 
