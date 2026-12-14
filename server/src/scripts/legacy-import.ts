@@ -35,13 +35,22 @@ import { detectLegacyFormat, verifyLegacyPassword, verifyPassword } from "../uti
 
 // ------------------------------------------------------------------ options
 const [command = "inspect", ...rest] = process.argv.slice(2);
+// Options work with or without leading dashes (npm 12 can swallow "--flags"):
+//   --dry-run  dry-run  dry-run=true    --courses=no  courses=no
+const OPTION_NAMES = new Set(["dry-run", "courses", "legacy-db", "active-status", "only-active-packages"]);
+const isOption = (a: string) => a.startsWith("--") || a.includes("=") || OPTION_NAMES.has(a);
 const flags = Object.fromEntries(
-  rest.filter((a) => a.startsWith("--")).map((a) => {
-    const [k, v] = a.slice(2).split("=");
+  rest.filter(isOption).map((a) => {
+    const [k = "", v] = a.replace(/^--/, "").split("=");
     return [k, v ?? "true"];
   }),
 ) as Record<string, string>;
-const positional = rest.filter((a) => !a.startsWith("--"));
+const unknown = Object.keys(flags).filter((k) => !OPTION_NAMES.has(k));
+if (unknown.length) {
+  console.error(`✗ Unknown option(s): ${unknown.join(", ")}. Known: ${[...OPTION_NAMES].join(", ")}`);
+  process.exit(1);
+}
+const positional = rest.filter((a) => !isOption(a));
 
 const LEGACY_DB = flags["legacy-db"] ?? process.env.LEGACY_DB_NAME ?? "udaan_udaan";
 // On the old site 0 = normal account, 1 = blocked (checked on the real data: 2,044 of 2,064 were 0).
