@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { unlink } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { env } from "../config/env.js";
 import { logger } from "../utils/logger.js";
 
@@ -12,7 +13,9 @@ import { logger } from "../utils/logger.js";
  */
 export type MediaKind = "videos" | "thumbnails";
 
-const ROOT = path.resolve(process.cwd(), env.UPLOAD_DIR);
+// UPLOAD_DIR is relative to the server/ folder (default server/uploads), wherever the app is started from.
+const SERVER_DIR = fileURLToPath(new URL("../../", import.meta.url));
+const ROOT = path.resolve(SERVER_DIR, env.UPLOAD_DIR);
 
 export function ensureStorage() {
   for (const kind of ["videos", "thumbnails"] as const) {

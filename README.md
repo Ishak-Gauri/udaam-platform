@@ -172,7 +172,7 @@ flowchart LR
 git clone https://github.com/Ishak-Gauri/udaam-platform.git
 cd udaam-platform
 
-npm install            # installs the website and (via postinstall) the API in server/
+npm install            # ONE install for everything (website + API)
 ```
 
 ### 2. Configure
@@ -196,14 +196,13 @@ node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 Create an empty database (for example `udaan_admin_local`) in phpMyAdmin or with the MySQL CLI. Then run the migrations:
 
 ```bash
-cd server
-npx tsx --env-file=.env src/scripts/migrate.ts
+npm run db:migrate
 ```
 
 ### 4. Create the admin
 
 ```bash
-npx tsx --env-file=.env src/scripts/create-admin.ts
+npm run create-admin
 ```
 
 ### 5. Run
@@ -261,22 +260,15 @@ There is a single admin role, `admin` (migrations 013 and 014).
 
 ## Scripts
 
-### Website (root)
+Everything runs from the project folder — there is one `package.json` and one `node_modules`.
+The API's settings are read from `server/.env` automatically.
 
 | Command | Description |
 | --- | --- |
 | `npm run dev` | Website + admin panel + API in development, all on http://localhost:3000 |
-| `npm run build` | Production build of the website and the API |
-| `npm start` | Run everything in production on ONE port (`WEB_PORT`, default 4045): `/api/*` goes to the API, the rest to the website |
-| `npm run dev:web` / `start:web` | Website only |
-
-### API (`server/`)
-
-| Command | Description |
-| --- | --- |
-| `npm run dev` | API with auto-reload |
-| `npm run build` / `npm start` | Compile to `dist/` and run |
-| `npm run typecheck` | TypeScript check |
+| `npm run build` | Production build of the website and the API (`server/dist`) |
+| `npm start` | Run everything in production on ONE port (`WEB_PORT`, default 4045) |
+| `npm run typecheck` | TypeScript check of the website and the API |
 | `npm run db:check` | Test the DB connection; list tables and row counts |
 | `npm run db:migrate` | Apply new SQL migrations |
 | `npm run create-admin` | Create the admin account |
@@ -285,7 +277,7 @@ There is a single admin role, `admin` (migrations 013 and 014).
 | `npm run videos:import` | Bulk import YouTube playlists into courses |
 | `npm run demo:clean` | Remove demo data |
 
-> **npm 12 note:** npm may reject extra `--flags` passed after `npm run x --`. Run those scripts directly instead, for example `npx tsx --env-file=.env src/scripts/import-videos.ts preview`.
+> **Extra options:** pass them without dashes after `--`, for example `npm run videos:import -- preview` (npm 12 can reject `--flags`).
 
 ## Admin account
 
@@ -295,8 +287,7 @@ There is a single admin role, `admin` (migrations 013 and 014).
 - **Forgot password:** there is no email reset. Whoever runs the server sets a new password:
 
   ```bash
-  cd server
-  npx tsx --env-file=.env src/scripts/admin-password.ts
+  npm run admin:password
   ```
 
 ## Importing content and members
@@ -304,7 +295,6 @@ There is a single admin role, `admin` (migrations 013 and 014).
 ### Members from the old platform
 
 ```bash
-cd server
 npm run legacy:inspect     # look at the old database
 npm run legacy:dry-run     # show what would change, write nothing
 npm run legacy:import      # import
@@ -321,8 +311,8 @@ npm run legacy:import      # import
 3. Run:
 
 ```bash
-npx tsx --env-file=.env src/scripts/import-videos.ts preview   # check first
-npx tsx --env-file=.env src/scripts/import-videos.ts           # import
+npm run videos:import -- preview   # check first
+npm run videos:import              # import
 ```
 
 Make sure you have the rights to use third-party content before you publish it in a paid course.
@@ -385,12 +375,12 @@ sudo certbot --nginx -d dev.academy.udaan.global
 
 | Problem | Fix |
 | --- | --- |
-| Website shows *"Can't reach the video server"* | The API is not running. Start it with `cd server && npm run dev`, and check `NEXT_PUBLIC_API_URL`. |
+| Website shows *"Can't reach the video server"* | The API part did not start — look for `[api]` errors in the `npm run dev` output, and check `NEXT_PUBLIC_API_URL`. |
 | API exits with an env error | A required value in `server/.env` is missing or too short (for example `JWT_ACCESS_SECRET`). |
 | `ECONNREFUSED` to the database | MySQL is not running, or `DB_PORT` is wrong (XAMPP is often on 3306 or 3307). |
 | Login works but requests return 401 | `CLIENT_ORIGIN` must match the exact website URL, including the port. |
-| New migration not applied | Run `npx tsx --env-file=.env src/scripts/migrate.ts` in `server/`. |
-| Admin password forgotten | Run `npx tsx --env-file=.env src/scripts/admin-password.ts` in `server/`. |
+| New migration not applied | Run `npm run db:migrate`. |
+| Admin password forgotten | Run `npm run admin:password`. |
 
 ## Further documentation
 

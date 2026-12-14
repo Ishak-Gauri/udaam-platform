@@ -1,29 +1,56 @@
 {
-  "name": "udaan_admin_page",
+  "name": "udaan",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.12"
+  },
   "scripts": {
     "dev": "node scripts/run-all.mjs dev",
-    "build": "next build && npm --prefix server run build",
+    "build": "next build && tsc -p server/tsconfig.json",
     "start": "node scripts/run-all.mjs start",
-    "postinstall": "npm --prefix server install",
-    "dev:web": "next dev",
-    "start:web": "next start",
-    "lint": "eslint"
+    "typecheck": "tsc --noEmit && tsc -p server/tsconfig.json --noEmit",
+    "lint": "eslint",
+    "db:check": "tsx server/src/scripts/check-db.ts",
+    "db:migrate": "tsx server/src/scripts/migrate.ts",
+    "create-admin": "tsx server/src/scripts/create-admin.ts",
+    "admin:password": "tsx server/src/scripts/admin-password.ts",
+    "legacy:inspect": "tsx server/src/scripts/legacy-import.ts inspect",
+    "legacy:dry-run": "tsx server/src/scripts/legacy-import.ts import dry-run=true",
+    "legacy:import": "tsx server/src/scripts/legacy-import.ts import",
+    "videos:import": "tsx server/src/scripts/import-videos.ts",
+    "demo:clean": "tsx server/src/scripts/clean-demo.ts"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.5.0",
+    "mysql2": "^3.26.6",
     "next": "16.5.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/cookie-parser": "^1.4.10",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/multer": "^2.3.0",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.16",
     "typescript": "^5"
   }
 }

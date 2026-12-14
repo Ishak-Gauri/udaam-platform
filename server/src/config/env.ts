@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-// Load server/.env when the app is started WITHOUT --env-file
-// (e.g. cPanel "Setup Node.js App" / Passenger, or `node dist/server.js`).
+// Load server/.env when the app is started WITHOUT --env-file (npm scripts run from the project
+// root, cPanel "Setup Node.js App", `node server/dist/server.js`, …). The path is relative to this
+// file (server/src/config → server/.env; same from server/dist/config), not to the current folder.
 // Needs Node 20.12+ (process.loadEnvFile). Keep the same values in only one place (.env OR cPanel variables).
-const envFile = resolve(process.cwd(), ".env");
+const envFile = fileURLToPath(new URL("../../.env", import.meta.url));
 const loadEnvFile = (process as unknown as { loadEnvFile?: (path: string) => void }).loadEnvFile;
 if (existsSync(envFile) && typeof loadEnvFile === "function") {
   try {

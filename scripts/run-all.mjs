@@ -27,7 +27,7 @@ const mode = process.argv[2] === "start" ? "start" : "dev";
 const node = process.execPath;
 
 const nextBin = join(ROOT, "node_modules", "next", "dist", "bin", "next");
-const tsxBin = join(SERVER, "node_modules", "tsx", "dist", "cli.mjs");
+const tsxBin = join(ROOT, "node_modules", "tsx", "dist", "cli.mjs"); // one node_modules for everything
 
 const webPort = process.env.WEB_PORT || (mode === "dev" ? "3000" : "4045");
 /** A free port on 127.0.0.1, chosen by the operating system. */
@@ -72,7 +72,7 @@ const parts = [
         ? [tsxBin, "watch", "--env-file=.env", "src/server.ts"]
         : ["--env-file=.env", join(SERVER, "dist", "server.js")],
     need: mode === "dev" ? tsxBin : join(SERVER, "dist", "server.js"),
-    hint: mode === "dev" ? "Run `npm install` (it also installs server/)." : "Run `npm run build` first.",
+    hint: mode === "dev" ? "Run `npm install` in the project folder." : "Run `npm run build` first.",
   },
 ];
 

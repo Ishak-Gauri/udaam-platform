@@ -11,15 +11,15 @@
  *      course,source
  *      Educational Package 1,https://www.youtube.com/playlist?list=PLxxxxxxxx
  *      Wealth Management,https://www.youtube.com/@SomeChannel
- *    npm run videos:import -- --map=youtube-courses.csv --create-courses
+ *    npm run videos:import -- map=courses.csv create-courses
  *
  * 2) One playlist or channel into one course:
- *    npm run videos:import -- --source="https://www.youtube.com/playlist?list=PL..." --course="Education"
+ *    npm run videos:import -- source="https://www.youtube.com/playlist?list=PL..." course="Education"
  *
  * 3) Your own list of video links — a CSV file:
  *      course,url,title,topic
  *      Education,https://youtu.be/xxxxxxxxxxx,,Career skills
- *    npm run videos:import -- --csv=videos.csv --create-courses
+ *    npm run videos:import -- csv=videos.csv create-courses
  *    (empty title/duration are filled from YouTube)
  *
  * Options
