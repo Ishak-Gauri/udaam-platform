@@ -2,11 +2,11 @@ import { z } from "zod";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-// Load server/.env when the app is started WITHOUT --env-file (npm scripts run from the project
-// root, cPanel "Setup Node.js App", `node server/dist/server.js`, …). The path is relative to this
-// file (server/src/config → server/.env; same from server/dist/config), not to the current folder.
+// ONE .env for the whole system, in the project folder (next to package.json). Next.js reads it for
+// the website; the API loads it here. The path is relative to this file (server/src/config → .env),
+// so it works whatever folder a command is started from.
 // Needs Node 20.12+ (process.loadEnvFile). Keep the same values in only one place (.env OR cPanel variables).
-const envFile = fileURLToPath(new URL("../../.env", import.meta.url));
+const envFile = fileURLToPath(new URL("../../../.env", import.meta.url));
 const loadEnvFile = (process as unknown as { loadEnvFile?: (path: string) => void }).loadEnvFile;
 if (existsSync(envFile) && typeof loadEnvFile === "function") {
   try {

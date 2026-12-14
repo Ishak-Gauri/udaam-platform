@@ -69,15 +69,15 @@ const parts = [
     cwd: SERVER,
     args:
       mode === "dev"
-        ? [tsxBin, "watch", "--env-file=.env", "src/server.ts"]
-        : ["--env-file=.env", join(SERVER, "dist", "server.js")],
-    need: mode === "dev" ? tsxBin : join(SERVER, "dist", "server.js"),
-    hint: mode === "dev" ? "Run `npm install` in the project folder." : "Run `npm run build` first.",
+        ? [tsxBin, "watch", join(SERVER, "src", "server.ts")]
+        : ["--import", "tsx", join(SERVER, "src", "server.ts")], // TypeScript runs directly — no separate API build
+    need: tsxBin,
+    hint: "Run `npm install` in the project folder.",
   },
 ];
 
-if (!existsSync(join(SERVER, ".env"))) {
-  console.error("✗ server/.env is missing. Copy server/.env.example to server/.env and fill it in.");
+if (!existsSync(join(ROOT, ".env"))) {
+  console.error("✗ .env is missing. Copy .env.example to .env (in the project folder) and fill it in.");
   process.exit(1);
 }
 for (const p of parts) {

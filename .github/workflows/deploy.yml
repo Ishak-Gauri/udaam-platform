@@ -1,0 +1,129 @@
+# Udaan — automatic deploy to the VPS on every push to `main`.
+#
+# 1) check  : install + TypeScript check on GitHub (broken code is never deployed)
+# 2) deploy : SSH into the VPS → git pull → npm install → build → migrations → pm2 restart
+# 3) verify : the site answers on 127.0.0.1:4045
+#
+# Repository secrets (Settings → Secrets and variables → Actions):
+#   VPS_HOST      103.178.160.254
+#   VPS_USER      dev
+#   VPS_SSH_KEY   private key whose public key is in ~/.ssh/authorized_keys of VPS_USER
+#   VPS_PORT      (optional) SSH port, default 22
+#
+# On the server only the app folder is used (no deploy folder): /home/dev/devacademy.udaan.global
+# Its .env and server/uploads are never touched (both are git-ignored).
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-devacademy
+  cancel-in-progress: false
+
+env:
+  APP_DIR: /home/dev/devacademy.udaan.global
+  APP_NAME: devacademy.udaan.global
+  APP_PORT: "4045"
+  REPO_URL: https://github.com/${{ github.repository }}.git
+
+jobs:
+  check:
+    name: Check (install + TypeScript)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+
+      - name: TypeScript check (website + API)
+        run: npm run typecheck
+
+  deploy:
+    name: Deploy to VPS
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Set up SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Deploy
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+          SHA: ${{ github.sha }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "$VPS_PORT" -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
+            "APP_DIR='$APP_DIR' APP_NAME='$APP_NAME' APP_PORT='$APP_PORT' REPO_URL='$REPO_URL' SHA='$SHA' bash -l -s" <<'REMOTE'
+          set -euo pipefail
+          # Node/PM2 from nvm, if the server uses it
+          [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh"
+
+          echo "▶ App folder: $APP_DIR"
+          mkdir -p "$APP_DIR"
+          cd "$APP_DIR"
+
+          # First run: get the code into the (already created) folder
+          if [ ! -d .git ]; then
+            git init -q
+            git remote add origin "$REPO_URL"
+          fi
+
+          if [ ! -f .env ]; then
+            echo "✗ $APP_DIR/.env is missing. Create it once (copy .env.example after the first deploy) and re-run."
+            git fetch -q origin main && git checkout -q -f -B main origin/main || true
+            exit 1
+          fi
+
+          echo "▶ Code → $SHA"
+          git fetch -q origin main
+          git checkout -q -f -B main origin/main      # tracked files only; .env and server/uploads stay
+          git reset -q --hard "$SHA"
+
+          echo "▶ Install"
+          npm install --legacy-peer-deps --no-audit --no-fund
+          git checkout -q -- package-lock.json 2>/dev/null || true   # keep the server clean for the next pull
+
+          echo "▶ Build"
+          npm run build
+
+          echo "▶ Database migrations"
+          npm run db:migrate || echo "  (skipped — database not reachable yet)"
+
+          echo "▶ PM2"
+          if pm2 describe "$APP_NAME" > /dev/null 2>&1; then
+            pm2 restart "$APP_NAME" --update-env
+          else
+            pm2 start "npm start" --name "$APP_NAME"
+          fi
+          pm2 save
+
+          echo "▶ Health check on 127.0.0.1:$APP_PORT"
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$APP_PORT/admin/login" || true)
+            if [ "$code" = "200" ]; then echo "✓ Live (HTTP 200)"; exit 0; fi
+            sleep 2
+          done
+          echo "✗ Site did not answer on port $APP_PORT. Last lines of the log:"
+          pm2 logs "$APP_NAME" --lines 40 --nostream || true
+          exit 1
+          REMOTE

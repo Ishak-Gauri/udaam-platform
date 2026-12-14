@@ -28,7 +28,6 @@ Next.js 16 · React 19 · Tailwind CSS v4 · Express 5 · TypeScript · MySQL / 
 - [Security](#security)
 - [Deployment](#deployment)
 - [Troubleshooting](#troubleshooting)
-- [Further documentation](#further-documentation)
 
 ---
 
@@ -153,10 +152,10 @@ flowchart LR
     │   ├── storage/          # file storage helpers
     │   ├── utils/
     │   └── scripts/          # CLI tools (migrate, import, admin password …)
-    ├── API.md                # API guide for integrators
-    ├── DEPLOY-XAMPP.md       # step-by-step server setup
-    └── udaan-api.postman_collection.json
+    └── uploads/              # uploaded videos and thumbnails (not in git)
 ```
+
+One of everything for the whole system: `package.json`, `node_modules`, `tsconfig.json`, `.env` (from `.env.example`).
 
 ## Getting started
 
@@ -178,14 +177,10 @@ npm install            # ONE install for everything (website + API)
 ### 2. Configure
 
 ```bash
-# Website
-cp .env.example .env.local          # Windows: Copy-Item .env.example .env.local
-
-# API
-cp server/.env.example server/.env  # then edit the values (see below)
+cp .env.example .env          # Windows: Copy-Item .env.example .env — then edit the values
 ```
 
-At a minimum, set `DB_*` and `JWT_ACCESS_SECRET` in `server/.env`. To generate a secret:
+At a minimum, set `DB_*` and `JWT_ACCESS_SECRET` in `.env`. To generate a secret:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
@@ -219,32 +214,26 @@ npm run dev        # everything on http://localhost:3000 — website, /admin and
 
 ## Environment variables
 
-### Website — `.env.local`
+One file for everything: **`.env`** in the project folder (copy `.env.example`). Next.js reads it for the website and the API loads it itself. Do not set `NODE_ENV` there — `npm run dev` / `npm start` set it.
 
 | Variable | Example | Description |
 | --- | --- | --- |
-| `NEXT_PUBLIC_API_URL` | `http://localhost:3000/api/v1` | API URL (same port as the website) |
-
-### API — `server/.env`
-
-| Variable | Example | Description |
-| --- | --- | --- |
-| `NODE_ENV` | `development` | `production` on a live server |
-| `PORT` | `5000` | Only when the API runs alone. `npm run dev` / `npm start` pick a free internal port themselves |
-| `CLIENT_ORIGIN` | `http://localhost:3000` | Allowed origins (CORS), comma-separated; the first one is the main site |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:3000/api/v1` | API URL — same address as the website, plus `/api/v1` |
+| `CLIENT_ORIGIN` | `http://localhost:3000` | The website address (only this site may use the API) |
+| `API_PUBLIC_URL` | `http://localhost:3000` | The website address, used in video and thumbnail links |
 | `DB_HOST` / `DB_PORT` | `127.0.0.1` / `3306` | Database server |
 | `DB_NAME` | `udaan_admin_local` | Database name |
-| `DB_USER` / `DB_PASSWORD` | — | Database login (use a restricted user in production) |
-| `DB_CONNECTION_LIMIT` | `10` | Connection pool size |
+| `DB_USER` / `DB_PASSWORD` | — | Database login |
+| `DB_SSL` | `off` | `no-verify` for a remote cPanel MySQL |
+| `LEGACY_DB_NAME` | `udaan_udaan` | Old platform database (members import) |
 | `JWT_ACCESS_SECRET` | 96 hex characters | Secret that signs the login tokens; at least 32 characters |
-| `ACCESS_TOKEN_TTL_MIN` | `15` | Access token lifetime, in minutes |
-| `REFRESH_TOKEN_TTL_DAYS` | `7` | How long a login stays valid |
-| `API_PUBLIC_URL` | `http://localhost:3000` | Public URL used in file links (the website URL) |
-| `UPLOAD_DIR` | `uploads` | Folder for uploaded videos and thumbnails |
+| `ACCESS_TOKEN_TTL_MIN` / `REFRESH_TOKEN_TTL_DAYS` | `15` / `7` | Login token lifetimes |
+| `UPLOAD_DIR` | `uploads` | Upload folder, inside `server/` |
 | `MAX_VIDEO_MB` / `MAX_IMAGE_MB` | `1024` / `5` | Upload size limits |
-| `YOUTUBE_API_KEY` | — | Optional; needed only for `videos:import` |
+| `WEB_PORT` | `4045` | Optional: the one port (default 3000 in dev, 4045 in production) |
+| `YOUTUBE_API_KEY` | — | Optional; only for `videos:import` |
 
-> **Never commit `server/.env` or `.env.local`.** Make sure both are listed in `.gitignore`, together with `node_modules`, `.next`, `server/dist` and `server/uploads`.
+> **Never commit `.env`.** `.gitignore` already keeps `.env*` (except `.env.example`), `node_modules`, `.next` and `server/uploads` out of git.
 
 ## Database and migrations
 
@@ -261,12 +250,12 @@ There is a single admin role, `admin` (migrations 013 and 014).
 ## Scripts
 
 Everything runs from the project folder — there is one `package.json` and one `node_modules`.
-The API's settings are read from `server/.env` automatically.
+Settings come from the one `.env` file.
 
 | Command | Description |
 | --- | --- |
 | `npm run dev` | Website + admin panel + API in development, all on http://localhost:3000 |
-| `npm run build` | Production build of the website and the API (`server/dist`) |
+| `npm run build` | Production build (the API runs from its TypeScript source, nothing extra to build) |
 | `npm start` | Run everything in production on ONE port (`WEB_PORT`, default 4045) |
 | `npm run typecheck` | TypeScript check of the website and the API |
 | `npm run db:check` | Test the DB connection; list tables and row counts |
@@ -306,13 +295,18 @@ npm run legacy:import      # import
 
 ### YouTube playlists
 
-1. Set `YOUTUBE_API_KEY` in `server/.env`.
-2. Describe the playlists and courses in a CSV file (see `server/youtube-courses.example.csv`).
+1. Set `YOUTUBE_API_KEY` in `.env`.
+2. Create a CSV file, one line per playlist or channel:
+
+   ```csv
+   course,source
+   Network Marketing Basics,https://www.youtube.com/playlist?list=PLAYLIST_ID
+   ```
 3. Run:
 
 ```bash
-npm run videos:import -- preview   # check first
-npm run videos:import              # import
+npm run videos:import -- map=courses.csv create-courses preview   # check first
+npm run videos:import -- map=courses.csv create-courses           # import
 ```
 
 Make sure you have the rights to use third-party content before you publish it in a paid course.
@@ -335,9 +329,9 @@ The API enforces these rules in `GET /media/videos/:id/play` and in the stream e
   - public catalogue: `/categories`, `/videos`, `/site/home`;
   - member: `/member-auth/*`, `/member/*`, `/media/*`;
   - admin: `/auth/*`, `/admin/*`.
-- The full integration guide is in [`server/API.md`](server/API.md). A Postman collection is in [`server/udaan-api.postman_collection.json`](server/udaan-api.postman_collection.json).
+- The API is part of this one system: only this website uses it (CORS allows only `CLIENT_ORIGIN`).
 
-> The `/admin/*` endpoints are for Udaan staff only. Do not share admin credentials or admin API access with third parties.
+> The `/admin/*` endpoints are for the Udaan admin only. Never share admin credentials.
 
 ## Security
 
@@ -353,42 +347,45 @@ The API enforces these rules in `GET /media/videos/:id/play` and in the stream e
 
 ## Deployment
 
-Typical setup on a VPS: **PM2** runs the whole system as one process, and **Nginx** works as a reverse proxy with TLS from Certbot.
+On a VPS: **PM2** runs the whole system as one process on port 4045, **Nginx** in front with TLS from Certbot.
+
+**First time**
 
 ```bash
-cd /home/dev/dev.academy.udaan.global
-npm install && npm run build
-pm2 start deploy/ecosystem.config.cjs && pm2 save
-sudo cp deploy/nginx-devacademy.conf /etc/nginx/sites-available/dev.academy.udaan.global
-sudo ln -sf /etc/nginx/sites-available/dev.academy.udaan.global /etc/nginx/sites-enabled/
-sudo nginx -t && sudo systemctl reload nginx
-sudo certbot --nginx -d dev.academy.udaan.global
+mkdir -p /home/dev/devacademy.udaan.global && cd /home/dev/devacademy.udaan.global
+git clone https://github.com/Ishak-Gauri/udaam-platform.git .
+cp .env.example .env && nano .env          # real domain, database, JWT secret
+npm install --legacy-peer-deps
+npm run build
+pm2 start "npm start" --name devacademy.udaan.global && pm2 save
 ```
 
-- Updates: `bash deploy/deploy.sh` (pull, install, build, migrations, reload).
-- Set `.env.production` (`NEXT_PUBLIC_API_URL`) and `server/.env` (`CLIENT_ORIGIN`, `API_PUBLIC_URL`) to the real domain **before** you build.
-- The whole system answers on one port (4045). The website and the API use free internal ports on 127.0.0.1, picked automatically — nothing else to configure.
+Nginx (`/etc/nginx/conf.d/devacademy.udaan.global.conf`): one `location /` with `proxy_pass http://127.0.0.1:4045;`, the usual `Host` / `X-Forwarded-*` headers, `client_max_body_size 1100M;` and `proxy_buffering off;`. Then `sudo nginx -t && sudo systemctl restart nginx` and `sudo certbot --nginx -d devacademy.udaan.global`.
+
+**Updates**
+
+```bash
+cd /home/dev/devacademy.udaan.global
+git pull
+npm install --legacy-peer-deps
+npm run build
+npm run db:migrate
+pm2 restart devacademy.udaan.global
+```
+
+- Change `NEXT_PUBLIC_API_URL` → rebuild (it is built into the website).
 - Back up the database and the `server/uploads` folder regularly.
-- For a step-by-step guide on another XAMPP machine, see [`server/DEPLOY-XAMPP.md`](server/DEPLOY-XAMPP.md).
 
 ## Troubleshooting
 
 | Problem | Fix |
 | --- | --- |
 | Website shows *"Can't reach the video server"* | The API part did not start — look for `[api]` errors in the `npm run dev` output, and check `NEXT_PUBLIC_API_URL`. |
-| API exits with an env error | A required value in `server/.env` is missing or too short (for example `JWT_ACCESS_SECRET`). |
+| API exits with an env error | A required value in `.env` is missing or too short (for example `JWT_ACCESS_SECRET`). |
 | `ECONNREFUSED` to the database | MySQL is not running, or `DB_PORT` is wrong (XAMPP is often on 3306 or 3307). |
 | Login works but requests return 401 | `CLIENT_ORIGIN` must match the exact website URL, including the port. |
 | New migration not applied | Run `npm run db:migrate`. |
 | Admin password forgotten | Run `npm run admin:password`. |
-
-## Further documentation
-
-| File | Contents |
-| --- | --- |
-| [`server/README.md`](server/README.md) | API setup details |
-| [`server/API.md`](server/API.md) | Endpoint reference and integration guide |
-| [`server/DEPLOY-XAMPP.md`](server/DEPLOY-XAMPP.md) | Setting up on another server with real data |
 
 ---
 
