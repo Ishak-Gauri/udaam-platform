@@ -222,6 +222,56 @@
       "name": "Catalogue",
       "item": [
         {
+          "name": "Website feed \u2014 one course",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin?videosPerCategory=12&category=education",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin"
+              ],
+              "query": [
+                {
+                  "key": "videosPerCategory",
+                  "value": "12"
+                },
+                {
+                  "key": "category",
+                  "value": "education"
+                }
+              ]
+            },
+            "description": "Public, no login. Everything a website needs in one call: navigation, courses, videos per course."
+          }
+        },
+        {
+          "name": "Website feed \u2014 all courses + videos (GET /admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin?videosPerCategory=12",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin"
+              ],
+              "query": [
+                {
+                  "key": "videosPerCategory",
+                  "value": "12"
+                }
+              ]
+            },
+            "description": "Public, no login. Everything a website needs in one call: navigation, courses, videos per course."
+          }
+        },
+        {
           "name": "List categories",
           "request": {
             "method": "GET",

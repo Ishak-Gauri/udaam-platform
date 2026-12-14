@@ -184,13 +184,13 @@ export function Toggle({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition disabled:opacity-50 ${
-        checked ? "bg-emerald-500" : "bg-slate-300"
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition disabled:opacity-50 ${
+        checked ? "bg-navy-900" : "bg-slate-300"
       }`}
     >
       <span
-        className={`inline-block size-5 rounded-full bg-white shadow transition-transform ${
-          checked ? "translate-x-5" : "translate-x-0.5"
+        className={`inline-block size-4 rounded-full bg-white shadow-sm transition-transform ${
+          checked ? "translate-x-[18px]" : "translate-x-0.5"
         }`}
       />
     </button>
@@ -201,13 +201,14 @@ export function Toggle({
 // Colourful action buttons and course colour chips
 // ---------------------------------------------------------------------------
 
+/** Quiet, outlined buttons. Only "publish" (approve/publish) is solid, only "delete" uses red text. */
 const ACTION_TONES = {
-  edit: "bg-blue-50 text-blue-700 ring-blue-600/20 hover:bg-blue-100",
-  delete: "bg-red-50 text-red-700 ring-red-600/20 hover:bg-red-100",
-  publish: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 hover:bg-emerald-100",
-  unpublish: "bg-amber-50 text-amber-800 ring-amber-600/20 hover:bg-amber-100",
-  view: "bg-slate-100 text-slate-700 ring-slate-500/20 hover:bg-slate-200",
-  access: "bg-violet-50 text-violet-700 ring-violet-600/20 hover:bg-violet-100",
+  edit: "bg-white text-slate-700 ring-slate-300 hover:bg-slate-50 hover:text-ink",
+  delete: "bg-white text-red-600 ring-slate-300 hover:bg-red-50 hover:ring-red-200",
+  publish: "bg-navy-900 text-white ring-navy-900 hover:bg-navy-800",
+  unpublish: "bg-white text-slate-700 ring-slate-300 hover:bg-slate-50",
+  view: "bg-white text-slate-700 ring-slate-300 hover:bg-slate-50 hover:text-ink",
+  access: "bg-white text-slate-700 ring-slate-300 hover:bg-slate-50 hover:text-ink",
 } as const;
 
 export function ActionButton({
@@ -220,27 +221,101 @@ export function ActionButton({
     <button
       type="button"
       {...props}
-      className={`inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-xs font-semibold ring-1 ring-inset transition disabled:cursor-not-allowed disabled:opacity-50 sm:text-[13px] ${ACTION_TONES[tone]} ${className}`}
+      className={`inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 text-xs font-semibold ring-1 ring-inset transition disabled:cursor-not-allowed disabled:opacity-50 sm:text-[13px] ${ACTION_TONES[tone]} ${className}`}
     >
       {children}
     </button>
   );
 }
 
-/** Link styled like an ActionButton (for Preview). */
-export function actionLinkClass(tone: keyof typeof ACTION_TONES) {
-  return `inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-xs font-semibold ring-1 ring-inset transition sm:text-[13px] ${ACTION_TONES[tone]}`;
+/**
+ * "⋯" menu for table rows (secondary actions). Closes on outside click or Escape.
+ * Items: { label, onClick | href, tone?: "danger", disabled? }
+ */
+export function RowMenu({
+  label,
+  items,
+}: {
+  label: string;
+  items: { label: string; onClick?: () => void; href?: string; danger?: boolean; disabled?: boolean; title?: string }[];
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", down);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("mousedown", down);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  const visible = items.filter(Boolean);
+  if (visible.length === 0) return null;
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        className="grid h-8 w-8 place-items-center rounded-md text-slate-500 ring-1 ring-inset ring-slate-300 hover:bg-slate-100 hover:text-ink"
+      >
+        <span aria-hidden className="text-lg leading-none">⋯</span>
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 z-20 mt-1 w-44 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+          {visible.map((it) =>
+            it.href ? (
+              <a
+                key={it.label}
+                role="menuitem"
+                href={it.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setOpen(false)}
+                className="block px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+              >
+                {it.label}
+              </a>
+            ) : (
+              <button
+                key={it.label}
+                type="button"
+                role="menuitem"
+                disabled={it.disabled}
+                title={it.title}
+                onClick={() => {
+                  setOpen(false);
+                  it.onClick?.();
+                }}
+                className={`block w-full px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 ${
+                  it.danger ? "text-red-600" : "text-slate-700"
+                }`}
+              >
+                {it.label}
+              </button>
+            ),
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
-/** Course chip in the course's own colour (soft background, strong text). */
+/** Link styled like an ActionButton (for Preview). */
+export function actionLinkClass(tone: keyof typeof ACTION_TONES) {
+  return `inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 text-xs font-semibold ring-1 ring-inset transition sm:text-[13px] ${ACTION_TONES[tone]}`;
+}
+
+/** Course label: plain text with a small colour marker. No pill, no tinted background. */
 export function ColorChip({ color, children, title }: { color: string; children: ReactNode; title?: string }) {
   return (
-    <span
-      title={title}
-      className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full px-2.5 py-0.5 text-xs font-semibold"
-      style={{ backgroundColor: `${color}1A`, color, boxShadow: `inset 0 0 0 1px ${color}40` }}
-    >
-      <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden />
+    <span title={title} className="inline-flex max-w-full items-center gap-1.5 text-[13px] text-slate-600 [overflow-wrap:normal]">
+      <span className="size-2 shrink-0 rounded-[2px]" style={{ backgroundColor: color }} aria-hidden />
       <span className="truncate">{children}</span>
     </span>
   );
@@ -287,17 +362,19 @@ export function ColorPicker({ value, onChange }: { value: string; onChange: (c: 
 // Badges, cards, states
 // ---------------------------------------------------------------------------
 
+/** Status colour lives only in the small dot; the text stays neutral. */
 const BADGE: Record<string, string> = {
-  green: "bg-emerald-50 text-emerald-700 ring-emerald-600/20",
-  amber: "bg-amber-50 text-amber-700 ring-amber-600/20",
-  slate: "bg-slate-100 text-slate-600 ring-slate-500/20",
-  red: "bg-red-50 text-red-700 ring-red-600/20",
-  gold: "bg-cream text-gold-700 ring-gold-500/30",
+  green: "bg-emerald-500",
+  amber: "bg-amber-500",
+  slate: "bg-slate-400",
+  red: "bg-red-500",
+  gold: "bg-gold-500",
 };
 
 export function Badge({ tone = "slate", children }: { tone?: keyof typeof BADGE; children: ReactNode }) {
   return (
-    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${BADGE[tone]}`}>
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] text-slate-700">
+      <span className={`size-1.5 shrink-0 rounded-full ${BADGE[tone]}`} aria-hidden />
       {children}
     </span>
   );

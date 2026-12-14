@@ -33,9 +33,11 @@ import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { pool } from "../config/db.js";
 
 // ------------------------------------------------------------------ options
+// Options work with or without leading dashes: `--user=root` or `user=root`.
+// (New npm versions reject unknown --flags after `npm run x --`, so `npm run x -- user=root` is the safe form.)
 const flags = Object.fromEntries(
-  process.argv.slice(2).filter((a) => a.startsWith("--")).map((a) => {
-    const [k, ...v] = a.slice(2).split("=");
+  process.argv.slice(2).map((a) => {
+    const [k, ...v] = a.replace(/^-+/, "").split("=");
     return [k, v.length ? v.join("=") : "true"];
   }),
 ) as Record<string, string>;

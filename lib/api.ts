@@ -19,7 +19,7 @@ export class ApiError extends Error {
 interface Envelope<T> {
   success: boolean;
   data?: T;
-  meta?: { pagination?: Pagination };
+  meta?: { pagination?: Pagination; [key: string]: unknown };
   error?: { code?: string; message?: string; fields?: { path: string; message: string }[] };
 }
 
@@ -48,7 +48,7 @@ export function refreshSession(kind: SessionKind): Promise<boolean> {
   return refreshing[kind];
 }
 
-async function parse<T>(res: Response): Promise<{ data: T; pagination?: Pagination }> {
+async function parse<T>(res: Response): Promise<{ data: T; pagination?: Pagination; meta?: Record<string, unknown> }> {
   const body = (await res.json().catch(() => null)) as Envelope<T> | null;
   if (!res.ok || !body?.success) {
     throw new ApiError(
@@ -58,7 +58,7 @@ async function parse<T>(res: Response): Promise<{ data: T; pagination?: Paginati
       body?.error?.fields,
     );
   }
-  return { data: body.data as T, pagination: body.meta?.pagination };
+  return { data: body.data as T, pagination: body.meta?.pagination, meta: body.meta };
 }
 
 /**
@@ -68,7 +68,7 @@ async function parse<T>(res: Response): Promise<{ data: T; pagination?: Paginati
 export async function apiRequest<T>(
   path: string,
   init: RequestInit & { session?: SessionKind; json?: unknown } = {},
-): Promise<{ data: T; pagination?: Pagination }> {
+): Promise<{ data: T; pagination?: Pagination; meta?: Record<string, unknown> }> {
   const { session = "admin", json, headers, ...rest } = init;
   const doFetch = () =>
     fetch(`${API_URL}${path}`, {

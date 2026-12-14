@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, apiRequest, ApiError, fieldError, type Pagination } from "@/lib/api";
-import type { AdminCategory, AdminVideo } from "@/types/admin";
+import type { AdminCategory } from "@/types/admin";
 import { canManage, useAdmin } from "./AdminShell";
+import { CourseFeaturedSummary, CourseVideoDialog, useCourseFeatured } from "./CourseVideoPicker";
 import {
   ActionButton,
   Badge,
@@ -18,7 +19,7 @@ import {
   Modal,
   PageHeader,
   Pager,
-  SelectInput,
+  RowMenu,
   Skeleton,
   TextArea,
   TextInput,
@@ -69,6 +70,7 @@ export function CategoriesView() {
   const [reloadKey, setReloadKey] = useState(0);
   const [editing, setEditing] = useState<AdminCategory | "new" | null>(null);
   const [deleting, setDeleting] = useState<AdminCategory | null>(null);
+  const [picking, setPicking] = useState<AdminCategory | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => setReloadKey((k) => k + 1), []);
@@ -97,12 +99,14 @@ export function CategoriesView() {
   }, [query, reloadKey]);
 
   const visible = items ?? [];
+  // S.No. continues across pages (page 2 starts at 13 when 12 rows per page)
+  const serial = (i: number) => (query.page - 1) * query.limit + i + 1;
 
   async function toggle(c: AdminCategory, isActive: boolean) {
     try {
       const updated = await api<AdminCategory>(`/admin/categories/${c.id}/status`, { method: "PATCH", json: { isActive } });
       setItems((list) => list?.map((x) => (x.id === c.id ? updated : x)) ?? null);
-      toast("success", `${c.name} ${isActive ? "is now visible" : "is now hidden"} on the website`);
+      toast("success", `${c.name} is now ${isActive ? "Active (shown on the website)" : "Inactive (hidden from the website)"}`);
     } catch (e) {
       toast("error", (e as Error).message);
     }
@@ -160,18 +164,24 @@ export function CategoriesView() {
         <>
           {/* Phones: cards */}
           <ul className="space-y-3 md:hidden">
-            {visible.map((c) => (
+            {visible.map((c, i) => (
               <li key={c.id}>
                 <Card className="p-4">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
+                    <div className="flex min-w-0 gap-3">
+                      <span className="mt-0.5 w-6 shrink-0 text-right text-sm tabular-nums text-slate-400">{serial(i)}.</span>
+                      <div className="min-w-0">
                       <ColorChip color={c.color}>{c.name}</ColorChip>
-                      <p className="mt-1 truncate text-xs text-slate-500">/videos/{c.slug}</p>
+                      <p className="mt-1 truncate text-xs text-slate-500">/videos/{c.slug} · Order {c.sortOrder}</p>
+                      </div>
                     </div>
                     {manage ? (
-                      <Toggle checked={c.isActive} onChange={(v) => toggle(c, v)} label={`Show ${c.name} on website`} />
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className={`text-xs ${c.isActive ? "text-slate-700" : "text-slate-400"}`}>{c.isActive ? "Active" : "Inactive"}</span>
+                        <Toggle checked={c.isActive} onChange={(v) => toggle(c, v)} label={`${c.name} status`} />
+                      </div>
                     ) : (
-                      <Badge tone={c.isActive ? "green" : "slate"}>{c.isActive ? "Active" : "Hidden"}</Badge>
+                      <Badge tone={c.isActive ? "green" : "slate"}>{c.isActive ? "Active" : "Inactive"}</Badge>
                     )}
                   </div>
                   <p className="mt-3 text-sm text-slate-600">
@@ -194,54 +204,70 @@ export function CategoriesView() {
           </ul>
 
           {/* Tablet/desktop: table */}
-          <Card className="hidden overflow-x-auto md:block">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+          <Card className="hidden md:block">
+            <table className="data-table fit text-left text-sm">
+              <thead className="text-xs uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="px-5 py-3 font-medium">Course</th>
-                  <th className="px-5 py-3 font-medium">Videos</th>
-                  <th className="px-5 py-3 font-medium">Users</th>
-                  <th className="px-5 py-3 font-medium">Order</th>
-                  <th className="px-5 py-3 font-medium">Visible</th>
-                  <th className="px-5 py-3 text-right font-medium">Actions</th>
+                  <th className="w-[64px] px-4 py-3 text-right font-medium">S.No.</th>
+                  <th className="px-4 py-3 font-medium">Course</th>
+                  <th className="w-[84px] px-4 py-3 text-right font-medium">Videos</th>
+                  <th className="hidden w-[108px] px-4 py-3 text-right font-medium xl:table-cell">Published</th>
+                  <th className="w-[80px] px-4 py-3 text-right font-medium">Users</th>
+                  <th className="hidden w-[76px] px-4 py-3 text-right font-medium lg:table-cell" title="Display order on the website (smaller = first)">Order</th>
+                  <th className="w-[128px] px-4 py-3 font-medium" title="Active = shown on the website">Status</th>
+                  <th className="w-[124px] px-4 py-3 text-right font-medium">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
-                {visible.map((c) => (
-                  <tr key={c.id} className="hover:bg-slate-50/60">
-                    <td className="px-5 py-3.5">
-                      <div className="flex items-center gap-3">
-                        <span className="h-9 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: c.color }} aria-hidden />
+              <tbody>
+                {visible.map((c, i) => (
+                  <tr key={c.id}>
+                    <td className="px-4 py-2.5 text-right tabular-nums text-slate-500">{serial(i)}</td>
+                    <td className="px-4 py-2.5">
+                      <div className="flex min-w-0 items-center gap-2.5 [overflow-wrap:normal]">
+                        <span className="size-2 shrink-0 rounded-[2px]" style={{ backgroundColor: c.color }} aria-hidden />
                         <div className="min-w-0">
-                          <p className="font-medium">{c.name}</p>
-                          <p className="text-xs text-slate-500">/videos/{c.slug}</p>
+                          <Link
+                            href={`/admin/videos?categoryId=${c.id}`}
+                            className="block truncate font-medium text-ink hover:underline"
+                            title={`${c.name} — open its videos`}
+                          >
+                            {c.name}
+                          </Link>
+                          <p className="truncate text-xs text-slate-400">/videos/{c.slug}</p>
                         </div>
                       </div>
                     </td>
-                    <td className="px-5 py-3.5 tabular-nums">
-                      <Link href={`/admin/videos?categoryId=${c.id}`} className="hover:underline" title="Open this course's videos">
-                        {c.publishedCount} <span className="text-slate-400">/ {c.videoCount}</span>
-                      </Link>
+                    <td className="px-4 py-2.5 text-right tabular-nums">{c.videoCount.toLocaleString("en-IN")}</td>
+                    <td className="hidden px-4 py-2.5 text-right tabular-nums text-slate-600 xl:table-cell">
+                      {c.publishedCount.toLocaleString("en-IN")}
                     </td>
-                    <td className="px-5 py-3.5 tabular-nums">{c.memberCount}</td>
-                    <td className="px-5 py-3.5 tabular-nums">{c.sortOrder}</td>
-                    <td className="px-5 py-3.5">
-                      {manage ? (
-                        <Toggle checked={c.isActive} onChange={(v) => toggle(c, v)} label={`Show ${c.name} on website`} />
-                      ) : (
-                        <Badge tone={c.isActive ? "green" : "slate"}>{c.isActive ? "Active" : "Hidden"}</Badge>
-                      )}
+                    <td className="px-4 py-2.5 text-right tabular-nums">{c.memberCount.toLocaleString("en-IN")}</td>
+                    <td className="hidden px-4 py-2.5 text-right tabular-nums text-slate-500 lg:table-cell">{c.sortOrder}</td>
+                    <td className="px-4 py-2.5">
+                      <div className="flex items-center gap-2.5">
+                        {manage && <Toggle checked={c.isActive} onChange={(v) => toggle(c, v)} label={`${c.name} status: ${c.isActive ? "Active" : "Inactive"}`} />}
+                        <span className={`whitespace-nowrap text-[13px] ${c.isActive ? "text-slate-700" : "text-slate-400"}`}>{c.isActive ? "Active" : "Inactive"}</span>
+                      </div>
                     </td>
-                    <td className="px-5 py-3.5">
+                    <td className="px-4 py-2.5">
                       <div className="flex justify-end gap-2">
-                        <Link href={`/admin/videos?categoryId=${c.id}`} className={actionLinkClass("view")}>
-                          Videos
-                        </Link>
-                        {manage && (
+                        {manage ? (
                           <>
                             <ActionButton tone="edit" onClick={() => setEditing(c)}>Edit</ActionButton>
-                            <ActionButton tone="delete" onClick={() => setDeleting(c)}>Delete</ActionButton>
+                            <RowMenu
+                              label={`More actions for ${c.name}`}
+                              items={[
+                                { label: "Open videos", href: `/admin/videos?categoryId=${c.id}` },
+                                { label: "Course page video…", onClick: () => setPicking(c) },
+                                { label: "View on website", href: `/videos/${c.slug}` },
+                                { label: "Delete course", onClick: () => setDeleting(c), danger: true },
+                              ]}
+                            />
                           </>
+                        ) : (
+                          <Link href={`/admin/videos?categoryId=${c.id}`} className={actionLinkClass("view")}>
+                            Videos
+                          </Link>
                         )}
                       </div>
                     </td>
@@ -261,6 +287,16 @@ export function CategoriesView() {
             />
           )}
         </>
+      )}
+
+      {picking && (
+        <CourseVideoDialog
+          course={picking}
+          onClose={() => setPicking(null)}
+          onSaved={(d) =>
+            setItems((list) => list?.map((x) => (x.id === picking.id ? { ...x, featuredVideoId: d.video?.id ?? null } : x)) ?? null)
+          }
+        />
       )}
 
       {editing && (
@@ -326,21 +362,11 @@ function CategoryForm({
       : EMPTY,
   );
   const [slugTouched, setSlugTouched] = useState(!!category);
-  const [videos, setVideos] = useState<AdminVideo[]>([]);
   const [err, setErr] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
-
-  // Featured-video choices: only videos already in this course.
-  useEffect(() => {
-    if (!category) return;
-    let alive = true;
-    api<AdminVideo[]>(`/admin/videos?categoryId=${category.id}&limit=100`)
-      .then((v) => alive && setVideos(v))
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [category]);
+  // Course page video: saved on its own (Change → pick → Save), so it works for courses with 1,000+ videos.
+  const featured = useCourseFeatured(category ? category.id : null);
+  const [picking, setPicking] = useState(false);
 
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -422,25 +448,48 @@ function CategoryForm({
           <TextInput label="Short text" value={form.heroBlurb} onChange={(e) => set("heroBlurb", e.target.value)} error={fieldError(err, "heroBlurb")} />
         </div>
         <TextInput label="Level label" placeholder="Beginner friendly" value={form.heroLevel} onChange={(e) => set("heroLevel", e.target.value)} />
-        <SelectInput
-          label="Featured video"
-          value={form.featuredVideoId}
-          onChange={(e) => set("featuredVideoId", e.target.value)}
-          disabled={!category}
-          hint={category ? undefined : "Available after the course has videos"}
-          error={fieldError(err, "featuredVideoId")}
-        >
-          <option value="">— None —</option>
-          {videos.map((v) => (
-            <option key={v.id} value={v.id}>{v.title}</option>
-          ))}
-        </SelectInput>
-        <TextInput label="Display order" type="number" min={0} value={form.sortOrder} onChange={(e) => set("sortOrder", e.target.value)} />
+        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 sm:col-span-2">
+          {category ? (
+            featured.data ? (
+              <CourseFeaturedSummary data={featured.data} canChange onChange={() => setPicking(true)} />
+            ) : (
+              <p className="text-sm text-slate-500">Loading course page video…</p>
+            )
+          ) : (
+            <p className="text-sm text-slate-500">
+              <strong className="font-medium text-ink">Course page video:</strong> Automatic (first video). You can pick one after
+              the course has videos.
+            </p>
+          )}
+          {fieldError(err, "featuredVideoId") && <p className="mt-1.5 text-sm text-red-600">{fieldError(err, "featuredVideoId")}</p>}
+        </div>
+        <TextInput
+          label="Display order"
+          type="number"
+          min={0}
+          value={form.sortOrder}
+          onChange={(e) => set("sortOrder", e.target.value)}
+          hint={category ? "Smaller number = shown first" : "Leave 0 to add it at the end"}
+        />
         <div className="flex items-center gap-3 pt-7">
-          <Toggle checked={form.isActive} onChange={(v) => set("isActive", v)} label="Visible on website" />
-          <span className="text-sm text-slate-700">Visible on website</span>
+          <Toggle checked={form.isActive} onChange={(v) => set("isActive", v)} label="Status" />
+          <span className="text-sm text-slate-700">
+            Status: <strong className="font-medium">{form.isActive ? "Active" : "Inactive"}</strong>
+            <span className="block text-xs text-slate-500">Active courses are shown on the website</span>
+          </span>
         </div>
       </form>
+      {/* Outside the <form>, so Enter in its search box does not submit the course form */}
+      {picking && category && (
+        <CourseVideoDialog
+          course={category}
+          onClose={() => setPicking(false)}
+          onSaved={(d) => {
+            featured.setData(d);
+            set("featuredVideoId", d.video ? String(d.video.id) : "");
+          }}
+        />
+      )}
     </Modal>
   );
 }

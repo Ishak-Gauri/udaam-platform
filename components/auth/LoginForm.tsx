@@ -13,7 +13,8 @@ interface LoginFormProps {
   endpoint: string;
   /** Where to go after login when there is no ?next= */
   defaultRedirect: string;
-  forgotHref: string;
+  /** Leave out to hide the "Forgot password" link (admin login). */
+  forgotHref?: string;
 }
 
 export function LoginForm({ endpoint, defaultRedirect, forgotHref }: LoginFormProps) {
@@ -129,11 +130,13 @@ export function LoginForm({ endpoint, defaultRedirect, forgotHref }: LoginFormPr
         )}
       </div>
 
-      <div className="-mt-1 flex justify-end">
-        <Link href={forgotHref} className="text-sm text-gold-300 underline underline-offset-4 hover:text-gold-200 sm:text-[15px]">
-          Forgot Login Password?
-        </Link>
-      </div>
+      {forgotHref && (
+        <div className="-mt-1 flex justify-end">
+          <Link href={forgotHref} className="text-sm text-gold-300 underline underline-offset-4 hover:text-gold-200 sm:text-[15px]">
+            Forgot Login Password?
+          </Link>
+        </div>
+      )}
 
       <button
         type="submit"

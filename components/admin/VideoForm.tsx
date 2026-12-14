@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, fieldError, uploadWithProgress } from "@/lib/api";
 import type { AdminVideo, CategoryOption } from "@/types/admin";
+import { CourseSelect } from "./CourseSelect";
 import { Button, Modal, SelectInput, Skeleton, TextArea, TextInput, formatBytes, slugify } from "./ui";
 
 const MAX_VIDEO_MB = 1024; // keep in sync with MAX_VIDEO_MB in server/.env
@@ -25,6 +26,7 @@ function toClock(sec: number) {
 export function VideoForm({
   videoId,
   defaultCategoryId,
+  defaultStatus = "draft",
   categories,
   canPublish,
   onClose,
@@ -33,10 +35,13 @@ export function VideoForm({
   videoId: number | null;
   /** Pre-selected course when uploading from a course section. */
   defaultCategoryId?: string;
+  /** Status for a new video (e.g. "published" when uploading for the home page). Editors still save drafts. */
+  defaultStatus?: "draft" | "published";
   categories: CategoryOption[];
   canPublish: boolean;
   onClose: () => void;
-  onSaved: (isNew: boolean) => void;
+  /** Called after a successful save with the saved video (as the API returns it). */
+  onSaved: (isNew: boolean, video?: AdminVideo) => void;
 }) {
   const [loading, setLoading] = useState(videoId !== null);
   const [existing, setExisting] = useState<AdminVideo | null>(null);
@@ -48,9 +53,11 @@ export function VideoForm({
   const [topic, setTopic] = useState("");
   const [description, setDescription] = useState("");
   const [durationSec, setDurationSec] = useState(0);
-  const [status, setStatus] = useState<"draft" | "published">("draft");
+  const [status, setStatus] = useState<"draft" | "published">(canPublish ? defaultStatus : "draft");
   const [chapters, setChapters] = useState<Chapter[]>([]);
 
+  const [source, setSource] = useState<"file" | "link">("file");
+  const [linkUrl, setLinkUrl] = useState("");
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [thumbFile, setThumbFile] = useState<File | null>(null);
   const [thumbPreview, setThumbPreview] = useState<string | null>(null);
@@ -78,6 +85,10 @@ export function VideoForm({
         setStatus(v.status);
         setChapters((v.chapters ?? []).map((c) => ({ title: c.title, time: toClock(c.startSec) })));
         setThumbPreview(v.thumbnailUrl);
+        if (v.source === "link") {
+          setSource("link");
+          setLinkUrl(v.externalUrl ?? "");
+        }
         setLoading(false);
       })
       .catch((e: Error) => {
@@ -146,7 +157,13 @@ export function VideoForm({
       parsedChapters.push({ title: c.title.trim(), startSec: sec });
     }
 
+    if (source === "link" && !detectProvider(linkUrl)) {
+      return setLocalError("Paste a YouTube, Vimeo or Google Drive link, or a direct https link to an .mp4/.webm file.");
+    }
+
     const form = new FormData();
+    form.set("source", source);
+    if (source === "link") form.set("externalUrl", linkUrl.trim());
     form.set("categoryId", categoryId);
     form.set("title", title);
     form.set("slug", slug);
@@ -158,17 +175,17 @@ export function VideoForm({
     if (removeThumb) form.set("removeThumbnail", "true");
     // Files last, so the server has read the text fields before the large upload.
     if (thumbFile) form.set("thumbnail", thumbFile);
-    if (videoFile) form.set("video", videoFile);
+    if (videoFile && source === "file") form.set("video", videoFile);
 
     setProgress(0);
     try {
-      await uploadWithProgress<AdminVideo>(
+      const saved = await uploadWithProgress<AdminVideo>(
         videoId === null ? "/admin/videos" : `/admin/videos/${videoId}`,
         videoId === null ? "POST" : "PUT",
         form,
         setProgress,
       );
-      onSaved(videoId === null);
+      onSaved(videoId === null, saved);
     } catch (e2) {
       setErr(e2);
     } finally {
@@ -178,7 +195,8 @@ export function VideoForm({
 
   const uploading = progress !== null;
   const general = localError ?? (err instanceof ApiError && !err.fields?.length ? err.message : null);
-  const hasVideo = !!videoFile || !!existing?.hasVideoFile;
+  const hasVideo = source === "link" ? !!detectProvider(linkUrl) : !!videoFile || existing?.source === "file";
+  const provider = detectProvider(linkUrl);
 
   return (
     <Modal
@@ -207,9 +225,68 @@ export function VideoForm({
             <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 sm:col-span-2">{general}</p>
           )}
 
-          {/* Files */}
+          {/* Source: upload a file or paste a link */}
           <div className="sm:col-span-2">
-            <span className="mb-1.5 block text-sm font-medium text-slate-700">Video file {status === "published" && <span className="text-red-500">*</span>}</span>
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <span className="text-sm font-medium text-slate-700">
+                Video {status === "published" && <span className="text-red-500">*</span>}
+              </span>
+              <div className="flex rounded-lg bg-slate-100 p-0.5 text-sm" role="tablist" aria-label="Video source">
+                {(
+                  [
+                    ["file", "Upload file"],
+                    ["link", "Paste link"],
+                  ] as const
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="tab"
+                    aria-selected={source === k}
+                    onClick={() => setSource(k)}
+                    disabled={uploading}
+                    className={`rounded-md px-3 py-1.5 font-medium transition ${source === k ? "bg-white text-ink shadow-sm" : "text-slate-500 hover:text-ink"}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {source === "link" ? (
+              <div>
+                <div className="relative">
+                  <input
+                    type="url"
+                    inputMode="url"
+                    value={linkUrl}
+                    onChange={(e) => setLinkUrl(e.target.value)}
+                    placeholder="https://www.youtube.com/watch?v=…  ·  vimeo.com/…  ·  drive.google.com/file/d/…"
+                    aria-label="Video link"
+                    className={`h-11 w-full rounded-lg border bg-white pl-3 pr-28 text-sm outline-none focus:ring-2 focus:ring-gold-400/30 ${
+                      linkUrl && !provider ? "border-red-400" : "border-slate-300 focus:border-gold-500"
+                    }`}
+                  />
+                  {linkUrl && (
+                    <span
+                      className={`absolute right-2 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-xs font-semibold ${
+                        provider ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-600"
+                      }`}
+                    >
+                      {provider ? PROVIDER_LABEL[provider] : "Not supported"}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1.5 text-xs text-slate-500">
+                  Works with YouTube (public or unlisted), Vimeo, Google Drive (share as “Anyone with the link”) and direct
+                  .mp4/.webm links. Enter the duration below — it can&apos;t be read from a link.
+                  {provider === "gdrive" && " Google Drive videos can't jump to chapter times."}
+                </p>
+                {existing?.source === "file" && (
+                  <p className="mt-1.5 text-xs text-amber-700">Saving with a link removes the uploaded file of this video.</p>
+                )}
+              </div>
+            ) : (
             <label className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center hover:border-gold-500">
               <input
                 type="file"
@@ -219,16 +296,17 @@ export function VideoForm({
                 disabled={uploading}
               />
               <span className="font-medium text-ink">
-                {videoFile ? videoFile.name : existing?.hasVideoFile ? "Replace video file" : "Choose a video file"}
+                {videoFile ? videoFile.name : existing?.source === "file" ? "Replace video file" : "Choose a video file"}
               </span>
               <span className="text-xs text-slate-500">
                 {videoFile
                   ? `${formatBytes(videoFile.size)}${durationSec ? ` · ${toClock(durationSec)}` : ""}`
-                  : existing?.hasVideoFile
+                  : existing?.source === "file"
                     ? `Current file: ${formatBytes(existing.fileSizeBytes)}`
                     : `MP4, WebM or MOV · up to ${MAX_VIDEO_MB} MB`}
               </span>
             </label>
+            )}
             {uploading && (
               <div className="mt-3" aria-live="polite">
                 <div className="h-2 overflow-hidden rounded-full bg-slate-200">
@@ -273,12 +351,15 @@ export function VideoForm({
           </div>
 
           {/* Details */}
-          <SelectInput label="Course" required value={categoryId} onChange={(e) => setCategoryId(e.target.value)} error={fieldError(err, "categoryId")}>
-            <option value="">Choose a course…</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </SelectInput>
+          <CourseSelect
+            label="Course"
+            required
+            courses={categories}
+            value={categoryId}
+            onChange={setCategoryId}
+            error={fieldError(err, "categoryId")}
+            disabled={uploading}
+          />
           {canPublish ? (
             <SelectInput
               label="Status"
@@ -372,4 +453,28 @@ export function VideoForm({
       )}
     </Modal>
   );
+}
+
+// ---------------------------------------------------------------------------
+// Video links (same rules as the API: server/src/utils/video-links.ts)
+
+type Provider = "youtube" | "vimeo" | "gdrive" | "direct";
+const PROVIDER_LABEL: Record<Provider, string> = { youtube: "YouTube ✓", vimeo: "Vimeo ✓", gdrive: "Google Drive ✓", direct: "Video file ✓" };
+
+function detectProvider(raw: string): Provider | null {
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:") return null;
+  const host = u.hostname.replace(/^www\.|^m\./, "").toLowerCase();
+  if (["youtube.com", "youtu.be", "youtube-nocookie.com", "music.youtube.com"].includes(host)) {
+    const id = host === "youtu.be" ? u.pathname.slice(1).split("/")[0] : u.pathname === "/watch" ? u.searchParams.get("v") : u.pathname.match(/^\/(?:embed|shorts|live|v)\/([^/?#]+)/)?.[1];
+    return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? "youtube" : null;
+  }
+  if (host === "vimeo.com" || host === "player.vimeo.com") return /\/(\d{6,12})/.test(u.pathname) ? "vimeo" : null;
+  if (host === "drive.google.com") return /\/file\/d\/[A-Za-z0-9_-]{10,}/.test(u.pathname) || u.searchParams.get("id") ? "gdrive" : null;
+  return /\.(mp4|webm|mov|m4v)$/i.test(u.pathname) ? "direct" : null;
 }

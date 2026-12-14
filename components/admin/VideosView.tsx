@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest, api, type Pagination } from "@/lib/api";
 import type { AdminVideo, CategoryOption } from "@/types/admin";
+import { CourseSelect } from "./CourseSelect";
 import { canManage, useAdmin } from "./AdminShell";
 import {
   ActionButton,
   Badge,
+  RowMenu,
   Button,
   Card,
   ColorChip,
@@ -22,8 +24,9 @@ import {
   formatDuration,
   useToast,
 } from "./ui";
-import { CourseSections } from "./CourseSections";
+import { CourseList } from "./CourseList";
 import { VideoForm } from "./VideoForm";
+import { CourseFeaturedSummary, CourseVideoDialog, useCourseFeatured } from "./CourseVideoPicker";
 
 type Sort = "newest" | "oldest" | "title" | "duration";
 type Filters = {
@@ -177,6 +180,39 @@ export function VideosView() {
     setEditing("new");
   };
   const currentCourse = categories.find((c) => String(c.id) === filters.categoryId);
+  const courseFeatured = useCourseFeatured(currentCourse ? currentCourse.id : null);
+  const [pickingFor, setPickingFor] = useState<{ id: number; name: string; slug?: string } | null>(null);
+
+  /** Row action: make this video the course page video (or back to Automatic). */
+  async function setCourseVideo(v: AdminVideo, on: boolean) {
+    try {
+      await api(`/admin/categories/${v.categoryId}/featured`, { method: "PUT", json: { videoId: on ? v.id : null } });
+      // Only one featured video per course
+      setItems((list) =>
+        list?.map((x) => (x.categoryId === v.categoryId ? { ...x, isCourseFeatured: on && x.id === v.id } : x)) ?? null,
+      );
+      if (currentCourse?.id === v.categoryId) courseFeatured.reload();
+      toast("success", on ? `Now the course page video of ${v.categoryName}` : `${v.categoryName} course page is back to Automatic`);
+    } catch (e) {
+      toast("error", (e as Error).message);
+    }
+  }
+  const courseVideoItem = (v: AdminVideo) =>
+    v.isCourseFeatured
+      ? { label: "Remove as course page video", onClick: () => setCourseVideo(v, false) }
+      : {
+          label: "Set as course page video",
+          onClick: () => setCourseVideo(v, true),
+          disabled: v.status !== "published" || !v.hasVideoFile,
+          title: v.status !== "published" || !v.hasVideoFile ? "Publish the video (with a file or link) first" : undefined,
+        };
+  const courseVideoTag = (v: AdminVideo) =>
+    v.isCourseFeatured ? (
+      <span className="mt-1 inline-flex items-center gap-1 rounded border border-gold-400/60 px-1.5 py-px text-[11px] font-semibold uppercase tracking-wide text-gold-700">
+        <svg viewBox="0 0 20 20" className="size-3" fill="currentColor" aria-hidden><path d="m10 1.8 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8L10 1.8Z" /></svg>
+        Course page video
+      </span>
+    ) : null;
 
   const control =
     "h-11 rounded-lg border border-slate-300 bg-white px-3 text-[15px] outline-none focus:border-gold-500 focus:ring-2 focus:ring-gold-400/30";
@@ -202,20 +238,53 @@ export function VideosView() {
             Publish
           </ActionButton>
         ))}
+      {manage && (v.isCourseFeatured || (v.status === "published" && v.hasVideoFile)) && (
+        <ActionButton tone="edit" onClick={() => setCourseVideo(v, !v.isCourseFeatured)}>
+          {v.isCourseFeatured ? "Unset course video" : "Set as course video"}
+        </ActionButton>
+      )}
       {manage && <ActionButton tone="delete" onClick={() => setDeleting(v)}>Delete</ActionButton>}
     </>
   );
 
+  // Desktop table: one primary button + "⋯" menu, so rows stay one line high.
+  const compactActions = (v: AdminVideo) => (
+    <div className="flex items-center justify-end gap-1.5">
+      <ActionButton tone="edit" onClick={() => setEditing(v)}>Edit</ActionButton>
+      <RowMenu
+        label={`More actions for ${v.title}`}
+        items={[
+          ...(v.videoUrl ? [{ label: "Preview video", href: v.videoUrl }] : []),
+          ...(manage
+            ? [
+                v.status === "published"
+                  ? { label: "Unpublish (move to draft)", onClick: () => setStatus(v, "draft") }
+                  : {
+                      label: "Publish",
+                      onClick: () => setStatus(v, "published"),
+                      disabled: !v.hasVideoFile,
+                      title: v.hasVideoFile ? undefined : "Upload a video file first",
+                    },
+                courseVideoItem(v),
+                { label: "Delete video", onClick: () => setDeleting(v), danger: true },
+              ]
+            : []),
+        ]}
+      />
+    </div>
+  );
+
   const thumb = (v: AdminVideo, className: string) => (
-    <div className={`relative shrink-0 overflow-hidden rounded-md bg-navy-800 ${className}`}>
+    <div className={`shrink-0 overflow-hidden rounded-md border border-slate-200 bg-slate-100 ${className}`}>
       {v.thumbnailUrl ? (
         // Thumbnails come from the API server; a plain <img> avoids Next image config for it.
         // eslint-disable-next-line @next/next/no-img-element
         <img src={v.thumbnailUrl} alt="" className="size-full object-cover" loading="lazy" />
       ) : (
-        <div className="grid size-full place-items-center text-[10px] text-white/50">No image</div>
+        <div className="grid size-full place-items-center text-slate-400" title="No thumbnail">
+          <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden><path d="M8 5.5v13l11-6.5-11-6.5Z" /></svg>
+        </div>
       )}
-      <span className="absolute inset-x-0 bottom-0 h-1" style={{ backgroundColor: v.categoryColor }} aria-hidden />
     </div>
   );
 
@@ -245,58 +314,6 @@ export function VideosView() {
         }
       />
 
-      {/* Course colour legend / quick filter */}
-      {categories.length > 0 && view === "list" && (
-        <div className="scrollbar-none -mx-4 mb-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0">
-          <button
-            type="button"
-            onClick={() => update({ categoryId: "", page: 1 })}
-            className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset ${
-              filters.categoryId === "" ? "bg-ink text-white ring-ink" : "bg-white text-slate-600 ring-slate-300"
-            }`}
-          >
-            All courses
-          </button>
-          {categories.map((c) => {
-            const on = filters.categoryId === String(c.id);
-            return (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => update({ categoryId: on ? "" : String(c.id), page: 1 })}
-                className="shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition"
-                style={
-                  on
-                    ? { backgroundColor: c.color, color: "#fff" }
-                    : { backgroundColor: `${c.color}14`, color: c.color, boxShadow: `inset 0 0 0 1px ${c.color}55` }
-                }
-                aria-pressed={on}
-              >
-                {c.name}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Banner for the selected course */}
-      {view === "list" && currentCourse && (
-        <div
-          className="mb-4 flex flex-col gap-3 rounded-xl px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-          style={{ backgroundColor: `${currentCourse.color}14`, boxShadow: `inset 0 0 0 1px ${currentCourse.color}40` }}
-        >
-          <p className="text-sm">
-            Showing videos in{" "}
-            <strong style={{ color: currentCourse.color }}>{currentCourse.name}</strong>
-            {pagination && ` · ${pagination.total.toLocaleString("en-IN")} total`}
-          </p>
-          <div className="flex gap-2">
-            <Button size="sm" onClick={() => openUpload(String(currentCourse.id))}>+ Upload to {currentCourse.name}</Button>
-            <Button size="sm" variant="secondary" onClick={() => update({ categoryId: "", page: 1 })}>Show all</Button>
-          </div>
-        </div>
-      )}
-
       <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_auto_auto_auto]">
         <input
           type="search"
@@ -306,17 +323,14 @@ export function VideosView() {
           aria-label="Search videos"
           className={`${control} w-full sm:col-span-2 lg:col-span-1`}
         />
-        <select
-          aria-label="Filter by course"
-          value={filters.categoryId}
-          onChange={(e) => update({ categoryId: e.target.value, page: 1 })}
-          className={control}
-        >
-          <option value="">All courses</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
+        <div className="lg:w-64">
+          <CourseSelect
+            courses={categories}
+            value={filters.categoryId}
+            onChange={(v) => update({ categoryId: v, page: 1 })}
+            allLabel="All courses"
+          />
+        </div>
         <select
           aria-label="Filter by status"
           value={filters.status}
@@ -340,162 +354,201 @@ export function VideosView() {
         </select>
       </div>
 
-      {view === "courses" ? (
-        <CourseSections
-          categories={filters.categoryId ? categories.filter((c) => String(c.id) === filters.categoryId) : categories}
-          search={filters.search}
-          status={filters.status}
-          reloadKey={reloadKey}
-          onOpenCourse={(id) => {
-            update({ categoryId: String(id), page: 1 });
-            setView("list");
-          }}
-          onUploadTo={(id) => openUpload(String(id))}
-          onEdit={(v) => setEditing(v)}
-        />
-      ) : error ? (
-        <ErrorState message={error} onRetry={reload} />
-      ) : !items ? (
-        <div className="space-y-2">
-          {[0, 1, 2, 3, 4].map((i) => (
-            <Skeleton key={i} className="h-16" />
-          ))}
-        </div>
-      ) : items.length === 0 ? (
-        <EmptyState
-          title="No videos found"
-          text="Try another filter, or upload your first video."
-          action={<Button onClick={() => openUpload()}>+ Upload video</Button>}
-        />
-      ) : (
-        <div className={`transition-opacity ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
-          {manage && selected.size > 0 && (
-            <div className="sticky top-16 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-navy-900 px-4 py-3 text-white shadow-lg">
-              <span className="mr-2 text-sm font-medium">{selected.size} selected</span>
-              <ActionButton tone="publish" onClick={() => runBulk("publish")} disabled={bulkBusy}>Publish</ActionButton>
-              <ActionButton tone="unpublish" onClick={() => runBulk("unpublish")} disabled={bulkBusy}>Unpublish</ActionButton>
-              <ActionButton tone="delete" onClick={() => setBulkDelete(true)} disabled={bulkBusy}>Delete</ActionButton>
-              <button type="button" onClick={() => setSelected(new Set())} className="ml-auto text-sm text-white/70 hover:text-white">
-                Clear
-              </button>
+      {/* "By course": course list on the left, that course's videos on the right. "All videos": just the table. */}
+      <div className={view === "courses" ? "grid items-start gap-4 lg:grid-cols-[250px_minmax(0,1fr)] 2xl:grid-cols-[290px_minmax(0,1fr)]" : ""}>
+        {view === "courses" && (
+          <CourseList
+            selectedId={filters.categoryId}
+            onSelect={(id) => update({ categoryId: id, page: 1 })}
+            totalVideos={pagination && !filters.categoryId ? pagination.total : null}
+          />
+        )}
+        <div className="min-w-0">
+          {/* Banner for the selected course */}
+          {currentCourse && (
+            <div
+              className="mb-4 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <p className="flex items-center gap-2 text-sm text-slate-600">
+                <span className="size-2 shrink-0 rounded-[2px]" style={{ backgroundColor: currentCourse.color }} aria-hidden />
+                Showing videos in <strong className="text-ink">{currentCourse.name}</strong>
+                {pagination && ` · ${pagination.total.toLocaleString("en-IN")} total`}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => openUpload(String(currentCourse.id))}>+ Upload to {currentCourse.name}</Button>
+                <Button size="sm" variant="secondary" onClick={() => update({ categoryId: "", page: 1 })}>Show all</Button>
+              </div>
             </div>
           )}
-          {/* Phones: cards */}
-          <ul className="space-y-3 md:hidden">
-            {items.map((v) => (
-              <li key={v.id}>
-                <Card className={`p-3 ${selected.has(v.id) ? "ring-2 ring-gold-400" : ""}`}>
-                  <div className="flex gap-3">
-                    {manage && (
-                      <input
-                        type="checkbox"
-                        checked={selected.has(v.id)}
-                        onChange={() => toggleOne(v.id)}
-                        aria-label={`Select ${v.title}`}
-                        className="mt-1 size-4 shrink-0 accent-[var(--color-gold-500)]"
-                      />
-                    )}
-                    {thumb(v, "aspect-video w-28 sm:w-32")}
-                    <div className="min-w-0 flex-1">
-                      <p className="line-clamp-2 text-sm font-medium">{v.title}</p>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                        <ColorChip color={v.categoryColor}>{v.categoryName}</ColorChip>
-                        <Badge tone={v.status === "published" ? "green" : "amber"}>
-                          {v.status === "published" ? "Published" : "Draft"}
-                        </Badge>
-                      </div>
-                      <p className="mt-1 text-xs text-slate-500">
-                        {v.durationSec ? formatDuration(v.durationSec) : "—"} · {v.hasVideoFile ? formatBytes(v.fileSizeBytes) : "No file"}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="mt-3 flex flex-wrap gap-2">{actions(v)}</div>
-                </Card>
-              </li>
-            ))}
-          </ul>
+          {currentCourse && courseFeatured.data && (
+            <div className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3">
+              <CourseFeaturedSummary
+                data={courseFeatured.data}
+                canChange={manage}
+                onChange={() => setPickingFor({ id: currentCourse.id, name: currentCourse.name, slug: currentCourse.slug })}
+              />
+            </div>
+          )}
 
-          {/* Tablet/desktop: table */}
-          <Card className="hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[860px] text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                <tr>
-                  {manage && (
-                    <th className="w-10 px-4 py-3">
-                      <input
-                        type="checkbox"
-                        checked={allOnPage}
-                        onChange={toggleAll}
-                        aria-label="Select all videos on this page"
-                        className="size-4 accent-[var(--color-gold-500)]"
-                      />
-                    </th>
-                  )}
-                  <th className="px-4 py-3 font-medium">Video</th>
-                  <th className="px-4 py-3 font-medium">Course</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 font-medium">Length</th>
-                  <th className="px-4 py-3 font-medium">File</th>
-                  <th className="px-4 py-3 font-medium">Added</th>
-                  <th className="px-4 py-3 text-right font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
+          {error ? (
+            <ErrorState message={error} onRetry={reload} />
+          ) : !items ? (
+            <div className="space-y-2">
+              {[0, 1, 2, 3, 4].map((i) => (
+                <Skeleton key={i} className="h-16" />
+              ))}
+            </div>
+          ) : items.length === 0 ? (
+            <EmptyState
+              title="No videos found"
+              text="Try another filter, or upload your first video."
+              action={<Button onClick={() => openUpload()}>+ Upload video</Button>}
+            />
+          ) : (
+            <div className={`transition-opacity ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
+              {manage && selected.size > 0 && (
+                <div className="sticky top-16 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-navy-900 px-4 py-3 text-white shadow-lg">
+                  <span className="mr-2 text-sm font-medium">{selected.size} selected</span>
+                  <ActionButton tone="publish" className="!bg-gold-400 !text-ink !ring-gold-400 hover:!bg-gold-300" onClick={() => runBulk("publish")} disabled={bulkBusy}>Publish</ActionButton>
+                  <ActionButton tone="unpublish" onClick={() => runBulk("unpublish")} disabled={bulkBusy}>Unpublish</ActionButton>
+                  <ActionButton tone="delete" onClick={() => setBulkDelete(true)} disabled={bulkBusy}>Delete</ActionButton>
+                  <button type="button" onClick={() => setSelected(new Set())} className="ml-auto text-sm text-white/70 hover:text-white">
+                    Clear
+                  </button>
+                </div>
+              )}
+              {/* Phones: cards */}
+              <ul className="space-y-3 md:hidden">
                 {items.map((v) => (
-                  <tr key={v.id} className={`align-middle hover:bg-slate-50/70 ${selected.has(v.id) ? "bg-cream/60" : ""}`}>
-                    {manage && (
-                      <td className="px-4 py-3">
-                        <input
-                          type="checkbox"
-                          checked={selected.has(v.id)}
-                          onChange={() => toggleOne(v.id)}
-                          aria-label={`Select ${v.title}`}
-                          className="size-4 accent-[var(--color-gold-500)]"
-                        />
-                      </td>
-                    )}
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        {thumb(v, "aspect-video w-24")}
-                        <div className="min-w-0 max-w-[280px]">
-                          <p className="line-clamp-2 font-medium">{v.title}</p>
-                          <p className="truncate text-xs text-slate-500">{v.topic || `/${v.slug}`}</p>
+                  <li key={v.id}>
+                    <Card className={`p-3 ${selected.has(v.id) ? "ring-2 ring-gold-400" : ""}`}>
+                      <div className="flex gap-3">
+                        {manage && (
+                          <input
+                            type="checkbox"
+                            checked={selected.has(v.id)}
+                            onChange={() => toggleOne(v.id)}
+                            aria-label={`Select ${v.title}`}
+                            className="mt-1 size-4 shrink-0 accent-[var(--color-gold-500)]"
+                          />
+                        )}
+                        {thumb(v, "aspect-video w-28 sm:w-32")}
+                        <div className="min-w-0 flex-1">
+                          <p className="line-clamp-2 text-sm font-medium">{v.title}</p>
+                          {courseVideoTag(v)}
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <ColorChip color={v.categoryColor}>{v.categoryName}</ColorChip>
+                            <Badge tone={v.status === "published" ? "green" : "amber"}>
+                              {v.status === "published" ? "Published" : "Draft"}
+                            </Badge>
+                          </div>
+                          <p className="mt-1 text-xs text-slate-500">
+                            {v.durationSec ? formatDuration(v.durationSec) : "—"} · {v.hasVideoFile ? mediaLabel(v) : "No file"}
+                          </p>
                         </div>
                       </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <ColorChip color={v.categoryColor}>{v.categoryName}</ColorChip>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge tone={v.status === "published" ? "green" : "amber"}>
-                        {v.status === "published" ? "Published" : "Draft"}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 tabular-nums">{v.durationSec ? formatDuration(v.durationSec) : "—"}</td>
-                    <td className="px-4 py-3 text-slate-600">
-                      {v.hasVideoFile ? formatBytes(v.fileSizeBytes) : <span className="text-red-600">No file</span>}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatDate(v.createdAt)}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap justify-end gap-1.5">{actions(v)}</div>
-                    </td>
-                  </tr>
+                      <div className="mt-3 flex flex-wrap gap-2">{actions(v)}</div>
+                    </Card>
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          </Card>
+              </ul>
 
-          {pagination && (
-            <Pager
-              page={pagination.page}
-              totalPages={pagination.totalPages}
-              total={pagination.total}
-              limit={filters.limit}
-              onChange={(page) => update({ page })}
-              onLimitChange={(limit) => update({ limit, page: 1 })}
-            />
+              {/* Tablet/desktop: table */}
+              <Card className="hidden md:block">
+                <table className="data-table fit text-left text-sm">
+                  <thead className="text-xs uppercase tracking-wide text-slate-500">
+                    <tr>
+                      {manage && (
+                        <th className="w-11 px-3 py-3">
+                          <input
+                            type="checkbox"
+                            checked={allOnPage}
+                            onChange={toggleAll}
+                            aria-label="Select all videos on this page"
+                            className="size-4 accent-[var(--color-gold-500)]"
+                          />
+                        </th>
+                      )}
+                      <th className="px-3 py-3 font-medium">Video</th>
+                      <th className="w-[108px] px-3 py-3 font-medium">Status</th>
+                      <th className="hidden w-[84px] px-3 py-3 text-right font-medium 2xl:table-cell">Length</th>
+                      <th className="hidden w-[92px] px-3 py-3 text-right font-medium 2xl:table-cell">File</th>
+                      <th className="hidden w-[120px] px-3 py-3 font-medium xl:table-cell">Added</th>
+                      <th className="w-[112px] px-3 py-3 text-right font-medium">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((v) => (
+                      <tr key={v.id} className={selected.has(v.id) ? "bg-cream/60" : ""}>
+                        {manage && (
+                          <td className="px-3 py-3">
+                            <input
+                              type="checkbox"
+                              checked={selected.has(v.id)}
+                              onChange={() => toggleOne(v.id)}
+                              aria-label={`Select ${v.title}`}
+                              className="size-4 accent-[var(--color-gold-500)]"
+                            />
+                          </td>
+                        )}
+                        <td className="px-3 py-2.5">
+                          <div className="flex min-w-0 items-center gap-3">
+                            {thumb(v, "hidden aspect-video w-16 lg:block xl:w-20")}
+                            <div className="min-w-0 flex-1">
+                              <p className="line-clamp-2 font-medium [overflow-wrap:normal]" title={v.title}>{v.title}</p>
+                              {courseVideoTag(v)}
+                              <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                                <ColorChip color={v.categoryColor}>{v.categoryName}</ColorChip>
+                                {/* Info from the hidden columns, shown here on smaller screens */}
+                                <span className="text-xs tabular-nums text-slate-500 2xl:hidden">
+                                  {v.durationSec ? formatDuration(v.durationSec) : "—"}
+                                  {" · "}
+                                  {v.hasVideoFile ? mediaLabel(v) : <span className="text-red-600">No file</span>}
+                                  <span className="xl:hidden"> · {formatDate(v.createdAt)}</span>
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <Badge tone={v.status === "published" ? "green" : "amber"}>{v.status === "published" ? "Published" : "Draft"}</Badge>
+                        </td>
+                        <td className="hidden px-3 py-2.5 text-right tabular-nums 2xl:table-cell">{v.durationSec ? formatDuration(v.durationSec) : "—"}</td>
+                        <td className="hidden px-3 py-2.5 text-right tabular-nums text-slate-600 2xl:table-cell">
+                          {v.hasVideoFile ? mediaLabel(v) : <span className="text-red-600">No file</span>}
+                        </td>
+                        <td className="hidden whitespace-nowrap px-3 py-2.5 text-slate-600 xl:table-cell">{formatDate(v.createdAt)}</td>
+                        <td className="px-3 py-2.5">{compactActions(v)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Card>
+
+              {pagination && (
+                <Pager
+                  page={pagination.page}
+                  totalPages={pagination.totalPages}
+                  total={pagination.total}
+                  limit={filters.limit}
+                  onChange={(page) => update({ page })}
+                  onLimitChange={(limit) => update({ limit, page: 1 })}
+                />
+              )}
+            </div>
           )}
         </div>
+      </div>
+
+      {pickingFor && (
+        <CourseVideoDialog
+          course={pickingFor}
+          onClose={() => setPickingFor(null)}
+          onSaved={(d) => {
+            courseFeatured.setData(d);
+            reload();
+          }}
+        />
       )}
 
       {editing && (
@@ -539,4 +592,13 @@ export function VideosView() {
       />
     </>
   );
+}
+
+/** "120 MB" for uploaded files, "YouTube link" etc. for linked videos. */
+function mediaLabel(v: AdminVideo) {
+  if (v.source === "link") {
+    const name = { youtube: "YouTube", vimeo: "Vimeo", gdrive: "Drive", direct: "Web" }[v.provider ?? ""] ?? "Video";
+    return `${name} link`;
+  }
+  return formatBytes(v.fileSizeBytes);
 }

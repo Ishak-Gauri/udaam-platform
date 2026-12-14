@@ -357,7 +357,7 @@ export async function dashboardCounts() {
        (SELECT COUNT(*) FROM users) AS users,
        (SELECT COUNT(*) FROM users WHERE status = 'active') AS active_users`,
   );
-  const r = rows[0] ?? {};
+  const r: Record<string, number | null | undefined> = rows[0] ?? {};
   return {
     categories: Number(r.categories ?? 0),
     activeCategories: Number(r.active_categories ?? 0),

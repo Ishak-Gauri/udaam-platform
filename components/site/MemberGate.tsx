@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { useMemberSession } from "@/components/videos/useMemberSession";
 
@@ -12,14 +12,15 @@ import { useMemberSession } from "@/components/videos/useMemberSession";
 export function MemberGate({ children }: { children: ReactNode }) {
   const session = useMemberSession();
   const router = useRouter();
-  const pathname = usePathname();
 
+  // The current URL is read inside the effect (browser only). Using usePathname() here would make
+  // Next.js treat the page as URL-dependent and break the production build (CLIENT_HOOK_DYNAMIC).
   useEffect(() => {
     if (session.status === "guest") {
-      const back = `${pathname}${window.location.search}`;
+      const back = `${window.location.pathname}${window.location.search}`;
       router.replace(`/login?next=${encodeURIComponent(back)}`);
     }
-  }, [session.status, pathname, router]);
+  }, [session.status, router]);
 
   if (session.status !== "member") {
     return (

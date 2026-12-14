@@ -20,7 +20,8 @@ export default function AdminLoginPage() {
       </p>
       <div className="mt-7 2xl:mt-9">
         <Suspense>
-          <LoginForm endpoint="/auth/login" defaultRedirect="/admin" forgotHref="/admin/forgot-password" />
+          {/* No "Forgot password" for the admin: reset it on the server with src/scripts/admin-password.ts */}
+          <LoginForm endpoint="/auth/login" defaultRedirect="/admin" />
         </Suspense>
       </div>
     </AuthShell>

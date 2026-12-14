@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, apiRequest, ApiError, fieldError, type Pagination } from "@/lib/api";
 import type { AdminVideo, CategoryOption, Member } from "@/types/admin";
+import { CourseSelect } from "./CourseSelect";
 import {
   ActionButton,
   Badge,
@@ -28,7 +29,7 @@ export function UsersView() {
   const [error, setError] = useState<string | null>(null);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [searchInput, setSearchInput] = useState("");
-  const [query, setQuery] = useState({ search: "", status: "", page: 1 });
+  const [query, setQuery] = useState({ search: "", status: "", categoryId: "", page: 1 });
   const [editing, setEditing] = useState<Member | "new" | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -46,6 +47,7 @@ export function UsersView() {
     const p = new URLSearchParams({ page: String(query.page), limit: "12" });
     if (query.search) p.set("search", query.search);
     if (query.status) p.set("status", query.status);
+    if (query.categoryId) p.set("categoryId", query.categoryId);
     apiRequest<Member[]>(`/admin/users?${p}`)
       .then((r) => {
         if (!alive) return;
@@ -69,7 +71,7 @@ export function UsersView() {
         action={<Button onClick={() => setEditing("new")}>+ New user</Button>}
       />
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_auto]">
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_240px_auto]">
         <input
           type="search"
           value={searchInput}
@@ -77,6 +79,13 @@ export function UsersView() {
           placeholder="Search name, username or email…"
           aria-label="Search users"
           className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3.5 text-[15px] outline-none focus:border-gold-500 focus:ring-2 focus:ring-gold-400/30"
+        />
+        <CourseSelect
+          courses={categories}
+          value={query.categoryId}
+          onChange={(v) => setQuery((q) => ({ ...q, categoryId: v, page: 1 }))}
+          allLabel="Any course access"
+          prefix="Has:"
         />
         <select
           aria-label="Filter by status"
@@ -161,42 +170,48 @@ export function UsersView() {
           </ul>
 
           {/* Desktop: table */}
-          <Card className="hidden overflow-x-auto lg:block">
-            <table className="w-full min-w-[900px] text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+          <Card className="hidden lg:block">
+            <table className="data-table fit text-left text-sm">
+              <thead className="text-xs uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="px-4 py-3 font-medium">User</th>
-                  <th className="px-4 py-3 font-medium">Contact</th>
-                  <th className="px-4 py-3 font-medium">Courses</th>
-                  <th className="px-4 py-3 font-medium">Single videos</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 font-medium">Last login</th>
-                  <th className="px-4 py-3 text-right font-medium">Actions</th>
+                  <th className="px-3 py-3 font-medium">User</th>
+                  <th className="hidden px-3 py-3 font-medium xl:table-cell">Contact</th>
+                  <th className="px-3 py-3 font-medium">Courses</th>
+                  <th className="hidden w-[76px] px-3 py-3 text-center font-medium xl:table-cell" title="Single videos given outside courses">Videos</th>
+                  <th className="w-[96px] px-3 py-3 font-medium">Status</th>
+                  <th className="hidden w-[124px] px-3 py-3 font-medium xl:table-cell">Last login</th>
+                  <th className="w-[140px] px-3 py-3 text-right font-medium">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {items.map((u) => (
-                  <tr key={u.id} className="align-middle hover:bg-slate-50/70">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
+                  <tr key={u.id}>
+                    <td className="px-3 py-3">
+                      <div className="flex min-w-0 items-center gap-3">
                         <span className="grid size-9 shrink-0 place-items-center rounded-full bg-navy-800 text-sm font-semibold uppercase text-gold-200">
                           {u.name.slice(0, 1)}
                         </span>
-                        <div className="min-w-0">
-                          <p className="font-medium">{u.name}</p>
-                          <p className="text-xs text-slate-500">@{u.username}</p>
+                        <div className="min-w-0 [overflow-wrap:normal]">
+                          <p className="truncate font-medium">{u.name}</p>
+                          <p className="truncate text-xs text-slate-500">@{u.username}</p>
+                          {/* Contact + extra info on screens where those columns are hidden */}
+                          <a href={`mailto:${u.email}`} title={u.email} className="block truncate text-xs text-blue-700 hover:underline xl:hidden">{u.email}</a>
+                          <p className="text-xs text-slate-400 xl:hidden">
+                            {u.videos.length > 0 && `${u.videos.length} single video${u.videos.length === 1 ? "" : "s"} · `}
+                            Last login {formatDate(u.lastLoginAt)}
+                          </p>
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3">
-                      <a href={`mailto:${u.email}`} className="text-blue-700 hover:underline">{u.email}</a>
+                    <td className="hidden px-3 py-3 [overflow-wrap:normal] xl:table-cell">
+                      <a href={`mailto:${u.email}`} title={u.email} className="block truncate text-blue-700 hover:underline">{u.email}</a>
                       {u.phone && <p className="text-xs text-slate-500">{u.phone}</p>}
                     </td>
-                    <td className="max-w-[280px] px-4 py-3">
+                    <td className="px-3 py-3">
                       {u.courses.length === 0 ? (
                         <span className="text-xs text-slate-400">—</span>
                       ) : (
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex flex-col items-start gap-1">
                           {u.courses.map((c) =>
                             c.active ? (
                               <ColorChip key={c.categoryId} color={c.color} title={c.expiresAt ? `Until ${formatDate(c.expiresAt)}` : "No expiry"}>
@@ -209,14 +224,14 @@ export function UsersView() {
                         </div>
                       )}
                     </td>
-                    <td className="px-4 py-3 tabular-nums">
+                    <td className="hidden px-3 py-3 text-center tabular-nums xl:table-cell">
                       {u.videos.length === 0 ? <span className="text-xs text-slate-400">—</span> : u.videos.length}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-3">
                       <Badge tone={u.status === "active" ? "green" : "red"}>{u.status === "active" ? "Active" : "Inactive"}</Badge>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatDate(u.lastLoginAt)}</td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="hidden whitespace-nowrap px-3 py-3 text-slate-600 xl:table-cell">{formatDate(u.lastLoginAt)}</td>
+                    <td className="px-3 py-3 text-right">
                       <ActionButton tone="access" onClick={() => setEditing(u)}>Edit & access</ActionButton>
                     </td>
                   </tr>
