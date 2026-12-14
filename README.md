@@ -38,10 +38,12 @@ Udaan is a video library for members. Content is organised in **courses**. Membe
 
 The repository holds two apps that run side by side:
 
-| App | Folder | Default URL |
+| Part | Folder | URL (one port: `npm run dev`) |
 | --- | --- | --- |
-| Website and admin panel (Next.js) | `/` | `http://localhost:3000` |
-| REST API (Express) | `/server` | `http://localhost:5000/api/v1` |
+| Website and admin panel (Next.js) | `/` | `http://localhost:3000` and `/admin` |
+| REST API (Express) | `/server` | `http://localhost:3000/api/v1` |
+
+`npm run dev` / `npm start` run both parts behind one port; the API's own port stays internal.
 
 ## Features
 
@@ -207,14 +209,14 @@ npx tsx --env-file=.env src/scripts/create-admin.ts
 ### 5. Run
 
 ```bash
-npm run dev        # website + admin panel + API together ([web] / [api] in the output)
+npm run dev        # everything on http://localhost:3000 — website, /admin and /api
 ```
 
 | URL | What |
 | --- | --- |
 | http://localhost:3000/videos | Member website |
 | http://localhost:3000/admin | Admin panel |
-| http://localhost:5000/api/v1/health | API health check (should report `"database": "connected"`) |
+| http://localhost:3000/api/v1/health | API health check (should report `"database": "connected"`) |
 
 ## Environment variables
 
@@ -222,14 +224,14 @@ npm run dev        # website + admin panel + API together ([web] / [api] in the 
 
 | Variable | Example | Description |
 | --- | --- | --- |
-| `NEXT_PUBLIC_API_URL` | `http://localhost:5000/api/v1` | Base URL of the API |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:3000/api/v1` | API URL (same port as the website) |
 
 ### API — `server/.env`
 
 | Variable | Example | Description |
 | --- | --- | --- |
 | `NODE_ENV` | `development` | `production` on a live server |
-| `PORT` | `5000` | API port |
+| `PORT` | `5000` | Internal API port (not opened outside; served under `/api` on the website port) |
 | `CLIENT_ORIGIN` | `http://localhost:3000` | Allowed origins (CORS), comma-separated; the first one is the main site |
 | `DB_HOST` / `DB_PORT` | `127.0.0.1` / `3306` | Database server |
 | `DB_NAME` | `udaan_admin_local` | Database name |
@@ -238,7 +240,7 @@ npm run dev        # website + admin panel + API together ([web] / [api] in the 
 | `JWT_ACCESS_SECRET` | 96 hex characters | Secret that signs the login tokens; at least 32 characters |
 | `ACCESS_TOKEN_TTL_MIN` | `15` | Access token lifetime, in minutes |
 | `REFRESH_TOKEN_TTL_DAYS` | `7` | How long a login stays valid |
-| `API_PUBLIC_URL` | `http://localhost:5000` | Public URL used in file links |
+| `API_PUBLIC_URL` | `http://localhost:3000` | Public URL used in file links (the website URL) |
 | `UPLOAD_DIR` | `uploads` | Folder for uploaded videos and thumbnails |
 | `MAX_VIDEO_MB` / `MAX_IMAGE_MB` | `1024` / `5` | Upload size limits |
 | `YOUTUBE_API_KEY` | — | Optional; needed only for `videos:import` |
@@ -263,9 +265,9 @@ There is a single admin role, `admin` (migrations 013 and 014).
 
 | Command | Description |
 | --- | --- |
-| `npm run dev` | Website + admin panel + API in development (one command) |
+| `npm run dev` | Website + admin panel + API in development, all on http://localhost:3000 |
 | `npm run build` | Production build of the website and the API |
-| `npm start` | Run both in production (website on `WEB_PORT`, default 4046; API on `PORT` from `server/.env`) |
+| `npm start` | Run everything in production on one port (`WEB_PORT`, default 4045): `/api/*` goes to the API, the rest to the website |
 | `npm run dev:web` / `start:web` | Website only |
 
 ### API (`server/`)
@@ -375,7 +377,7 @@ sudo certbot --nginx -d dev.academy.udaan.global
 
 - Updates: `bash deploy/deploy.sh` (pull, install, build, migrations, reload).
 - Set `.env.production` (`NEXT_PUBLIC_API_URL`) and `server/.env` (`CLIENT_ORIGIN`, `API_PUBLIC_URL`) to the real domain **before** you build.
-- Do not use port 4045 for the website: Next.js refuses it (browsers block it).
+- The whole system answers on one port (4045). Next.js itself runs on an internal port (14045), because it refuses to listen on 4045.
 - Back up the database and the `server/uploads` folder regularly.
 - For a step-by-step guide on another XAMPP machine, see [`server/DEPLOY-XAMPP.md`](server/DEPLOY-XAMPP.md).
 

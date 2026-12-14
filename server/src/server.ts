@@ -19,9 +19,16 @@ async function main() {
 
   ensureStorage();
 
-  const server = createApp().listen(env.PORT, () => {
-    logger.info(`Udaan API listening on http://localhost:${env.PORT}/api/v1`);
-  });
+  // Started by `npm run dev` / `npm start` (scripts/run-all.mjs): the API is internal only and is
+  // reached through the one public port (GATEWAY_URL). Run alone, it listens on all interfaces.
+  const gatewayUrl = process.env.GATEWAY_URL?.replace(/\/$/, "");
+  const host = process.env.API_HOST || (gatewayUrl ? "127.0.0.1" : undefined);
+  const onListen = () =>
+    logger.info(
+      gatewayUrl ? `Udaan API ready at ${gatewayUrl}/api/v1` : `Udaan API listening on http://localhost:${env.PORT}/api/v1`,
+    );
+  const app = createApp();
+  const server = host ? app.listen(env.PORT, host, onListen) : app.listen(env.PORT, onListen);
 
   const shutdown = (signal: string) => {
     logger.info(`${signal} received, shutting down`);
