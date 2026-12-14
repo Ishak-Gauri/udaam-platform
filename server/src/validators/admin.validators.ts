@@ -52,6 +52,11 @@ export const categoryBodySchema = z.object({
 
 export const categoryListQuery = z.object({ ...pageQuery });
 
+/** PUT /admin/categories/:id/featured — videoId null = automatic (first video). */
+export const courseFeaturedSchema = z.object({
+  videoId: z.coerce.number().int().positive().nullable(),
+});
+
 export const statusBodySchema = z.object({ isActive: z.boolean() });
 
 // ---- Videos ----

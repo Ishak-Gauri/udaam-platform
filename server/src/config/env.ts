@@ -33,6 +33,10 @@ const EnvSchema = z.object({
   // XAMPP's root user has an empty password by default, so empty is allowed.
   DB_PASSWORD: z.string().default(""),
   DB_CONNECTION_LIMIT: z.coerce.number().int().min(1).max(100).default(10),
+  // TLS to MySQL. off = local XAMPP (default) · on = TLS with a trusted certificate
+  // · no-verify = TLS, certificate not checked (shared hosting with a self-signed cert).
+  // Needed when the server answers "sha256_password ... needs the server's RSA public key".
+  DB_SSL: z.enum(["off", "on", "no-verify"]).default("off"),
 
   JWT_ACCESS_SECRET: z.string().min(32, "JWT_ACCESS_SECRET must be at least 32 characters"),
   ACCESS_TOKEN_TTL_MIN: z.coerce.number().int().min(1).max(120).default(15),
@@ -67,3 +71,10 @@ export const env = {
   API_PUBLIC_URL: (parsed.data.API_PUBLIC_URL ?? `http://localhost:${parsed.data.PORT}`).replace(/\/$/, ""),
 };
 export const isProd = env.NODE_ENV === "production";
+
+/** mysql2 `ssl` option from DB_SSL (undefined = plain connection). */
+export function dbSslOption(): { rejectUnauthorized: boolean } | undefined {
+  if (env.DB_SSL === "on") return { rejectUnauthorized: true };
+  if (env.DB_SSL === "no-verify") return { rejectUnauthorized: false };
+  return undefined;
+}

@@ -40,7 +40,7 @@ export async function adminListCategories(f: { search?: string; page: number; li
     params.push(term, term);
   }
   const [rows, totals] = await Promise.all([
-    query<AdminCategoryRow>(`${SELECT_CATEGORY} ${where} ORDER BY c.sort_order, c.name LIMIT ? OFFSET ?`, [
+    query<AdminCategoryRow>(`${SELECT_CATEGORY} ${where} ORDER BY c.sort_order, c.created_at, c.id LIMIT ? OFFSET ?`, [
       ...params,
       f.limit,
       (f.page - 1) * f.limit,
@@ -53,7 +53,7 @@ export async function adminListCategories(f: { search?: string; page: number; li
 /** Light list (id, name, colour) for dropdowns and access checklists. */
 export async function categoryOptions() {
   return query<RowDataPacket & { id: number; name: string; slug: string; color: string; is_active: boolean }>(
-    "SELECT id, name, slug, color, is_active FROM categories ORDER BY sort_order, name",
+    "SELECT id, name, slug, color, is_active FROM categories ORDER BY sort_order, created_at, id",
   );
 }
 
@@ -104,12 +104,36 @@ export async function updateCategory(id: number, c: CategoryInput) {
   );
 }
 
+/** Next display order number, so a new course goes to the end of the list. */
+export async function nextCategorySortOrder() {
+  const rows = await query<RowDataPacket & { next: number | null }>("SELECT MAX(sort_order) + 1 AS next FROM categories");
+  return Math.min(9999, Number(rows[0]?.next ?? 1) || 1);
+}
+
 export async function setCategoryActive(id: number, active: boolean) {
   await execute("UPDATE categories SET is_active = ? WHERE id = ?", [active ? 1 : 0, id]);
 }
 
 export async function deleteCategory(id: number) {
   await execute("DELETE FROM categories WHERE id = ?", [id]);
+}
+
+/** Course page player: pick a video, or null = automatic (first video of the course). */
+export async function setCategoryFeatured(id: number, videoId: number | null) {
+  await execute("UPDATE categories SET featured_video_id = ? WHERE id = ?", [videoId, id]);
+}
+
+/** What the course page shows when no video is picked: the first published, playable video
+ *  (same order as the website's course list). */
+export async function firstPlayableVideoId(categoryId: number) {
+  const rows = await query<RowDataPacket & { id: number }>(
+    `SELECT id FROM videos
+     WHERE category_id = ? AND status = 'published' AND (video_path IS NOT NULL OR external_url IS NOT NULL)
+     ORDER BY COALESCE(published_at, created_at) ASC, id ASC
+     LIMIT 1`,
+    [categoryId],
+  );
+  return rows[0]?.id ?? null;
 }
 
 export async function videoBelongsToCategory(videoId: number, categoryId: number) {
@@ -142,12 +166,15 @@ export interface AdminVideoRow extends RowDataPacket {
   published_at: Date | null;
   created_at: Date;
   updated_at: Date;
+  /** 1 when this video is its course's featured video (course page player) */
+  is_course_featured: number;
 }
 
 const SELECT_VIDEO = `
   SELECT v.id, v.category_id, c.name AS category_name, c.color AS category_color, v.title, v.slug, v.description, v.topic,
          v.duration_sec, v.video_path, v.external_url, v.external_provider, v.thumbnail_path, v.file_size_bytes, v.mime_type, v.status,
-         v.published_at, v.created_at, v.updated_at
+         v.published_at, v.created_at, v.updated_at,
+         (c.featured_video_id IS NOT NULL AND c.featured_video_id = v.id) AS is_course_featured
   FROM videos v
   JOIN categories c ON c.id = v.category_id`;
 

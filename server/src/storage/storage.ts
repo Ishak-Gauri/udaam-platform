@@ -62,7 +62,10 @@ export async function removeKey(key: string | null | undefined) {
 
 /** Public URLs served by the media routes. */
 export function thumbnailUrl(key: string | null) {
-  return key ? `${env.API_PUBLIC_URL}/api/v1/media/${key}` : null;
+  if (!key) return null;
+  // Imported YouTube videos keep YouTube's own thumbnail (https://i.ytimg.com/…).
+  if (/^https:\/\//.test(key)) return key;
+  return `${env.API_PUBLIC_URL}/api/v1/media/${key}`;
 }
 export function videoStreamUrl(videoId: number, key: string | null) {
   return key ? `${env.API_PUBLIC_URL}/api/v1/media/videos/${videoId}/stream` : null;

@@ -4,7 +4,7 @@ import mysql, {
   type ResultSetHeader,
   type RowDataPacket,
 } from "mysql2/promise";
-import { env } from "./env.js";
+import { dbSslOption, env } from "./env.js";
 
 /** Shared connection pool. Every query goes through here with `?` placeholders. */
 export const pool: Pool = mysql.createPool({
@@ -13,6 +13,7 @@ export const pool: Pool = mysql.createPool({
   user: env.DB_USER,
   password: env.DB_PASSWORD,
   database: env.DB_NAME,
+  ssl: dbSslOption(),
   connectionLimit: env.DB_CONNECTION_LIMIT,
   waitForConnections: true,
   queueLimit: 0,

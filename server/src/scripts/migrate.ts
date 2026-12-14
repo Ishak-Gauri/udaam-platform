@@ -18,11 +18,13 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import mysql, { type RowDataPacket } from "mysql2/promise";
-import { env } from "../config/env.js";
+import { dbSslOption, env } from "../config/env.js";
 
+// Options work with or without leading dashes: `--user=root` or `user=root`.
+// (New npm versions reject unknown --flags after `npm run x --`, so `npm run x -- user=root` is the safe form.)
 const flags = Object.fromEntries(
-  process.argv.slice(2).filter((a) => a.startsWith("--")).map((a) => {
-    const [k, ...v] = a.slice(2).split("=");
+  process.argv.slice(2).map((a) => {
+    const [k, ...v] = a.replace(/^-+/, "").split("=");
     return [k, v.length ? v.join("=") : "true"];
   }),
 ) as Record<string, string>;
@@ -37,10 +39,8 @@ if (!/^[A-Za-z0-9_]+$/.test(dbName)) {
   process.exit(1);
 }
 
-const ROLES_SQL = `INSERT IGNORE INTO roles (name, description) VALUES
-  ('super_admin', 'Full access, including managing other admins'),
-  ('admin',       'Manage categories and videos'),
-  ('editor',      'Create and edit videos, cannot delete or publish');`;
+// One role only: "admin" (full access). Website members are in the users table, not here.
+const ROLES_SQL = `INSERT IGNORE INTO roles (name, description) VALUES ('admin', 'Admin: full access to the admin panel');`;
 
 async function main() {
   const base = {
@@ -48,6 +48,7 @@ async function main() {
     port: Number(flags.port ?? env.DB_PORT),
     user: flags.user ?? env.DB_USER,
     password: flags.password ?? (flags.user ? "" : env.DB_PASSWORD),
+    ssl: dbSslOption(),
     multipleStatements: true, // migration files contain many statements
     charset: "utf8mb4_unicode_ci",
   };
@@ -101,7 +102,7 @@ async function main() {
     }
     if (f === "001_schema.sql") {
       await conn.query(ROLES_SQL); // roles are required for admin accounts
-      console.log("  seed     roles (super_admin, admin, editor)");
+      console.log("  seed     role (admin)");
     }
   }
   await conn.query(ROLES_SQL).catch(() => undefined);

@@ -5,6 +5,7 @@ import { readMemberId } from "../middleware/member-auth.js";
 import { adminFindVideo } from "../repositories/admin-catalog.repository.js";
 import { canWatchVideo, findMemberById } from "../repositories/member.repository.js";
 import { resolveKey, videoStreamUrl } from "../storage/storage.js";
+import { isHomeFeatured } from "../services/site.service.js";
 import { parseVideoLink, playbackFor } from "../utils/video-links.js";
 import { AppError } from "../utils/http.js";
 
@@ -38,6 +39,8 @@ async function assertCanPlay(req: Request, video: NonNullable<Awaited<ReturnType
   const member = await findMemberById(memberId);
   if (!member || member.status !== "active") throw AppError.unauthorized("Please log in to watch this video");
   if (video.status !== "published") throw AppError.notFound("Video not found");
+  // The home page video is open to every logged-in member.
+  if (await isHomeFeatured(video.id)) return;
   if (!(await canWatchVideo(memberId, video.id, video.category_id))) {
     throw AppError.forbidden("You don't have access to this video");
   }

@@ -11,10 +11,13 @@ import {
   deleteVideo,
   insertCategory,
   insertVideo,
+  nextCategorySortOrder,
   listChaptersFor,
   recentActivity,
   replaceChapters,
+  firstPlayableVideoId,
   setCategoryActive,
+  setCategoryFeatured,
   setVideoStatus,
   updateCategory,
   updateVideo,
@@ -79,6 +82,7 @@ function toAdminVideo(v: AdminVideoRow) {
     fileSizeBytes: v.file_size_bytes != null ? Number(v.file_size_bytes) : null,
     mimeType: v.mime_type,
     status: v.status,
+    isCourseFeatured: !!Number(v.is_course_featured),
     publishedAt: v.published_at,
     createdAt: v.created_at,
     updatedAt: v.updated_at,
@@ -116,7 +120,9 @@ async function assertCategoryInput(c: CategoryInput, exceptId?: number) {
 
 export async function createCategory(c: CategoryInput, adminId: number, ip?: string) {
   await assertCategoryInput({ ...c, featuredVideoId: null });
-  const id = await insertCategory({ ...c, featuredVideoId: null }, adminId);
+  // Display order 0 (left empty) = put the new course at the end
+  const sortOrder = c.sortOrder > 0 ? c.sortOrder : await nextCategorySortOrder();
+  const id = await insertCategory({ ...c, sortOrder, featuredVideoId: null }, adminId);
   await writeAudit({ adminId, action: "category.create", entityType: "category", entityId: id, details: { name: c.name }, ip });
   return toAdminCategory((await adminFindCategory(id))!);
 }
@@ -134,6 +140,45 @@ export async function toggleCategory(id: number, active: boolean, adminId: numbe
   await setCategoryActive(id, active);
   await writeAudit({ adminId, action: active ? "category.activate" : "category.deactivate", entityType: "category", entityId: id, ip });
   return toAdminCategory((await adminFindCategory(id))!);
+}
+
+/** Course page player — what is chosen now, and what the website shows if nothing is chosen. */
+export async function getCourseFeatured(id: number) {
+  const c = await adminFindCategory(id);
+  if (!c) throw AppError.notFound("Category not found");
+  const chosen = c.featured_video_id ? await adminFindVideo(c.featured_video_id) : undefined;
+  const autoId = await firstPlayableVideoId(id);
+  const automatic = autoId ? await adminFindVideo(autoId) : undefined;
+  const chosenLive = !!chosen && chosen.status === "published" && !!(chosen.video_path || chosen.external_url);
+  return {
+    categoryId: id,
+    video: chosen ? toAdminVideo(chosen) : null,
+    automatic: automatic ? toAdminVideo(automatic) : null,
+    /** The video the course page really shows right now */
+    liveVideoId: chosenLive ? chosen!.id : (automatic?.id ?? null),
+  };
+}
+
+/** Pick the course page video (videoId) or go back to automatic (null). */
+export async function setCourseFeatured(id: number, videoId: number | null, adminId: number, ip?: string) {
+  const c = await adminFindCategory(id);
+  if (!c) throw AppError.notFound("Category not found");
+  if (videoId) {
+    const v = await adminFindVideo(videoId);
+    if (!v || v.category_id !== id) throw AppError.badRequest("Featured video must be a video in this course");
+    if (v.status !== "published") throw AppError.badRequest("Publish this video first — drafts are not shown on the website");
+    if (!v.video_path && !v.external_url) throw AppError.badRequest("This video has no file or link yet");
+  }
+  await setCategoryFeatured(id, videoId);
+  await writeAudit({
+    adminId,
+    action: "category.featured",
+    entityType: "category",
+    entityId: id,
+    details: { name: c.name, videoId },
+    ip,
+  });
+  return getCourseFeatured(id);
 }
 
 export async function removeCategory(id: number, adminId: number, ip?: string) {
@@ -309,8 +354,12 @@ const ACTION_LABELS: Record<string, string> = {
   "auth.login": "logged in",
   "auth.logout": "logged out",
   "auth.password_reset": "reset their password",
+  "auth.password_changed": "changed their password",
+  "auth.profile_updated": "updated their profile",
+  "auth.password_reset_requested": "asked for a password reset link",
   "category.create": "created a category",
   "category.update": "updated a category",
+  "category.featured": "changed a course's featured video",
   "category.delete": "deleted a category",
   "category.activate": "activated a category",
   "category.deactivate": "deactivated a category",

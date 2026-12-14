@@ -23,6 +23,8 @@ authRouter.post("/logout", authCtrl.logout);
 authRouter.get("/me", requireAuth, authCtrl.me);
 authRouter.post("/forgot-password", authLimiter, authCtrl.forgotPassword);
 authRouter.post("/reset-password", authLimiter, authCtrl.resetPassword);
+authRouter.post("/change-password", requireAuth, authLimiter, authCtrl.changePassword);
+authRouter.put("/profile", requireAuth, authLimiter, authCtrl.updateProfile);
 apiRouter.use("/auth", authRouter);
 
 // ---- Member auth (website users) ----
@@ -59,7 +61,7 @@ apiRouter.get("/media/videos/:id/play", mediaCtrl.play); // file or YouTube/Vime
 // but cannot publish, delete, or manage users.
 const admin = Router();
 admin.use(requireAuth);
-const manager = requireRole("super_admin", "admin");
+const manager = requireRole("admin", "super_admin"); // one role in use: admin (013/014)
 
 admin.get("/dashboard", adminCtrl.dashboard);
 
@@ -72,6 +74,8 @@ admin.get("/categories/options", adminCtrl.categoryOptions);
 admin.post("/categories", manager, adminCtrl.createCategory);
 admin.put("/categories/:id", manager, adminCtrl.updateCategory);
 admin.patch("/categories/:id/status", manager, adminCtrl.setCategoryStatus);
+admin.get("/categories/:id/featured", adminCtrl.getCourseFeatured); // course page player
+admin.put("/categories/:id/featured", manager, adminCtrl.setCourseFeatured);
 admin.delete("/categories/:id", manager, adminCtrl.deleteCategory);
 
 admin.get("/videos", adminCtrl.listVideos);

@@ -6,6 +6,8 @@ import {
   findAdminByLogin,
   toPublicAdmin,
   touchLastLogin,
+  adminLoginTaken,
+  updateAdminProfile,
   updatePasswordHash,
 } from "../repositories/admin.repository.js";
 import { writeAudit } from "../repositories/audit.repository.js";
@@ -46,7 +48,7 @@ export async function login(username: string, password: string, ctx: RequestCont
     throw AppError.unauthorized("Incorrect username or password");
   }
   if (admin.status !== "active") {
-    throw AppError.forbidden("This account is disabled. Contact a super admin.");
+    throw AppError.forbidden("This account is disabled.");
   }
 
   const accessToken = signAccessToken(admin.id, admin.role_name);
@@ -124,6 +126,31 @@ export async function getCurrentAdmin(adminId: number) {
   return toPublicAdmin(admin);
 }
 
+/** Admin → Edit profile: name, username, email. Changing username/email needs the current password. */
+export async function updateProfile(
+  adminId: number,
+  p: { name: string; username: string; email: string; currentPassword?: string },
+  ctx: RequestContext,
+) {
+  const admin = await findAdminById(adminId);
+  if (!admin || admin.status !== "active") throw AppError.unauthorized();
+  const loginChanged = p.username !== admin.username || p.email !== admin.email;
+  if (loginChanged && !(p.currentPassword && (await verifyPassword(p.currentPassword, admin.password_hash)))) {
+    throw AppError.badRequest(p.currentPassword ? "Current password is wrong" : "Enter your current password to change the username or email");
+  }
+  const taken = await adminLoginTaken(p.username, p.email, adminId);
+  if (taken.username) throw AppError.conflict("This username is already used by another account");
+  if (taken.email) throw AppError.conflict("This email is already used by another account");
+  await updateAdminProfile(adminId, { name: p.name, username: p.username, email: p.email });
+  await writeAudit({
+    adminId,
+    action: "auth.profile_updated",
+    details: { name: p.name, ...(loginChanged ? { username: p.username, email: p.email } : {}) },
+    ip: ctx.ip,
+  });
+  return toPublicAdmin((await findAdminById(adminId))!);
+}
+
 /** Always resolves the same way so the response does not reveal which emails exist. */
 export async function forgotPassword(email: string, ctx: RequestContext) {
   const admin = await findAdminByEmail(email);
@@ -134,14 +161,27 @@ export async function forgotPassword(email: string, ctx: RequestContext) {
   await insertResetToken(admin.id, sha256(token), expiresAt);
   await writeAudit({ adminId: admin.id, action: "auth.password_reset_requested", ip: ctx.ip });
 
+  // No email is sent. In development the link is printed for testing.
   const link = `${env.CLIENT_ORIGIN}/reset-password?token=${encodeURIComponent(token)}`;
-  if (isProd) {
-    // TODO: send `link` by email once SMTP details are available.
-    logger.warn("Password reset requested but email sending is not configured", { adminId: admin.id });
-  } else {
-    // Development only: print the link so the flow can be tested without email.
-    console.info(`\n[dev] Password reset link for ${admin.email}:\n${link}\n`);
+  if (!isProd) console.info(`\n[dev] Password reset link for ${admin.email}:\n${link}\n`);
+}
+
+/** Logged-in admin changes their own password. Logs out every session (they log in again). */
+export async function changePassword(adminId: number, current: string, next: string, ctx: RequestContext) {
+  const admin = await findAdminById(adminId);
+  if (!admin || admin.status !== "active") throw AppError.unauthorized();
+  if (!(await verifyPassword(current, admin.password_hash))) {
+    throw AppError.badRequest("Current password is wrong");
   }
+  if (current === next) {
+    throw AppError.badRequest("The new password must be different from the current one");
+  }
+  const hash = await hashPassword(next);
+  await withTransaction(async (conn) => {
+    await updatePasswordHash(adminId, hash, conn);
+    await revokeAllForAdmin(adminId, conn);
+  });
+  await writeAudit({ adminId, action: "auth.password_changed", ip: ctx.ip });
 }
 
 export async function resetPassword(rawToken: string, newPassword: string, ctx: RequestContext) {

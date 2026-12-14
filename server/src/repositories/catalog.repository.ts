@@ -51,7 +51,7 @@ export async function listCategories(opts: { activeOnly: boolean }): Promise<Cat
      FROM categories c
      LEFT JOIN videos fv ON fv.id = c.featured_video_id
      ${opts.activeOnly ? "WHERE c.is_active = 1" : ""}
-     ORDER BY c.sort_order, c.name`,
+     ORDER BY c.sort_order, c.created_at, c.id`,
   );
 }
 

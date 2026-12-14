@@ -47,6 +47,30 @@ export async function updatePasswordHash(id: number, hash: string, db?: Paramete
   await execute("UPDATE admins SET password_hash = ? WHERE id = ?", [hash, id], db);
 }
 
+/** Is this username/email used by another admin? */
+export async function adminLoginTaken(username: string, email: string, exceptId: number) {
+  const rows = await query<RowDataPacket & { username: string; email: string }>(
+    "SELECT username, email FROM admins WHERE (username = ? OR email = ?) AND id <> ?",
+    [username, email, exceptId],
+  );
+  return { username: rows.some((r) => r.username === username), email: rows.some((r) => r.email === email) };
+}
+
+export async function updateAdminProfile(id: number, p: { name: string; username: string; email: string }) {
+  await execute("UPDATE admins SET name = ?, username = ?, email = ? WHERE id = ?", [p.name, p.username, p.email, id]);
+}
+
+export async function countActiveAdmins(): Promise<number> {
+  const rows = await query<RowDataPacket & { c: number }>("SELECT COUNT(*) AS c FROM admins WHERE status = 'active'");
+  return Number(rows[0]?.c ?? 0);
+}
+
+export async function listAdminsBrief() {
+  return query<RowDataPacket & { id: number; username: string; email: string; status: string }>(
+    "SELECT id, username, email, status FROM admins ORDER BY id",
+  );
+}
+
 export async function findRoleIdByName(name: string): Promise<number | undefined> {
   const rows = await query<RowDataPacket & { id: number }>("SELECT id FROM roles WHERE name = ? LIMIT 1", [name]);
   return rows[0]?.id;

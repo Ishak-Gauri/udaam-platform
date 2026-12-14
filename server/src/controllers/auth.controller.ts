@@ -3,7 +3,13 @@ import * as auth from "../services/auth.service.js";
 import { ACCESS_COOKIE, REFRESH_COOKIE, clearAuthCookies, setAuthCookies } from "../utils/cookies.js";
 import { AppError, ok } from "../utils/http.js";
 import { MEMBER_ROLE, verifyAccessToken } from "../utils/jwt.js";
-import { forgotPasswordSchema, loginSchema, resetPasswordSchema } from "../validators/auth.validators.js";
+import {
+  changePasswordSchema,
+  profileSchema,
+  forgotPasswordSchema,
+  loginSchema,
+  resetPasswordSchema,
+} from "../validators/auth.validators.js";
 
 function ctx(req: Request): auth.RequestContext {
   return { ip: req.ip, userAgent: req.get("user-agent") };
@@ -53,6 +59,19 @@ export async function forgotPassword(req: Request, res: Response) {
   const { email } = forgotPasswordSchema.parse(req.body);
   await auth.forgotPassword(email, ctx(req));
   return ok(res, { message: "If an account exists for that email, a reset link has been sent." });
+}
+
+export async function changePassword(req: Request, res: Response) {
+  const { currentPassword, password } = changePasswordSchema.parse(req.body);
+  await auth.changePassword(req.admin!.id, currentPassword, password, ctx(req));
+  clearAuthCookies(res); // every session is logged out; log in again with the new password
+  return ok(res, { message: "Password changed. Please log in again." });
+}
+
+/** PUT /auth/profile — the logged-in admin edits their name, username and email. */
+export async function updateProfile(req: Request, res: Response) {
+  const body = profileSchema.parse(req.body);
+  return ok(res, { admin: await auth.updateProfile(req.admin!.id, body, ctx(req)) });
 }
 
 export async function resetPassword(req: Request, res: Response) {

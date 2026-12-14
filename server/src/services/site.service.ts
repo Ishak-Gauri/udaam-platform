@@ -112,12 +112,45 @@ async function resolveVideo(s: HomeSettings) {
   return undefined;
 }
 
-/** Public: what /videos shows. featuredVideoSlug = null → the website uses its own fallback. */
+/**
+ * The video at the top of /videos, decided in ONE place (website and access check use the same answer):
+ * Admin → Home page choice → featured video of the first visible course → first published video.
+ * This video is open to every logged-in member, whatever course access they have.
+ */
+export async function homeFeaturedVideo(): Promise<{ id: number; slug: string } | null> {
+  const chosen = await resolveVideo(await getHomeSettings());
+  if (chosen) return { id: chosen.id, slug: chosen.slug };
+  const courseFeatured = (
+    await query<RowDataPacket & { id: number; slug: string }>(
+      `SELECT v.id, v.slug FROM categories c JOIN videos v ON v.id = c.featured_video_id
+       WHERE c.is_active = 1 AND v.status = 'published'
+       ORDER BY c.sort_order, c.created_at, c.id LIMIT 1`,
+    )
+  )[0];
+  if (courseFeatured) return { id: courseFeatured.id, slug: courseFeatured.slug };
+  const first = (
+    await query<RowDataPacket & { id: number; slug: string }>(
+      `SELECT v.id, v.slug FROM videos v JOIN categories c ON c.id = v.category_id
+       WHERE v.status = 'published' AND c.is_active = 1
+       ORDER BY COALESCE(v.published_at, v.created_at) ASC, v.id ASC LIMIT 1`,
+    )
+  )[0];
+  return first ? { id: first.id, slug: first.slug } : null;
+}
+
+/** True for the home page video — every logged-in member may watch it. */
+export async function isHomeFeatured(videoId: number) {
+  return (await homeFeaturedVideo())?.id === videoId;
+}
+
+/** Public: what /videos shows. */
 export async function getPublicHome() {
   const s = await getHomeSettings();
-  const v = await resolveVideo(s);
+  const v = await homeFeaturedVideo();
   return {
     featuredVideoSlug: v?.slug ?? null,
+    /** The home video is free for all logged-in members (no course access needed). */
+    featuredOpenToAll: true,
     heroTitle: s.heroTitle,
     heroSubtitle: s.heroSubtitle,
     sideTitle: s.sideTitle,

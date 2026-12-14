@@ -132,7 +132,7 @@ export async function listAccessFor(userIds: number[]) {
      FROM user_category_access a
      JOIN categories c ON c.id = a.category_id
      WHERE a.user_id IN (${userIds.map(() => "?").join(",")})
-     ORDER BY c.sort_order, c.name`,
+     ORDER BY c.sort_order, c.created_at, c.id`,
     userIds,
   );
 }

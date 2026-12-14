@@ -30,7 +30,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import mysql, { type Pool, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { pool } from "../config/db.js";
-import { env } from "../config/env.js";
+import { dbSslOption, env } from "../config/env.js";
 import { detectLegacyFormat, verifyLegacyPassword, verifyPassword } from "../utils/crypto.js";
 
 // ------------------------------------------------------------------ options
@@ -63,6 +63,7 @@ const legacy: Pool = mysql.createPool({
   user: process.env.LEGACY_DB_USER || env.DB_USER,
   password: process.env.LEGACY_DB_PASSWORD ?? env.DB_PASSWORD,
   database: LEGACY_DB,
+  ssl: dbSslOption(),
   charset: "utf8mb4_unicode_ci",
   dateStrings: true, // old dumps contain 0000-00-00 dates
   connectionLimit: 2,

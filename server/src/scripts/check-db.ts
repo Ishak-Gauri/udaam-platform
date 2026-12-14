@@ -17,6 +17,11 @@ const TABLES = [
   "audit_logs",
 ];
 
+console.log(
+  `Connecting to ${env.DB_HOST}:${env.DB_PORT} / database "${env.DB_NAME}" as "${env.DB_USER}"` +
+    ` (password ${env.DB_PASSWORD ? "set" : "EMPTY"}, TLS ${env.DB_SSL})`,
+);
+
 try {
   const { version } = await pingDb();
   console.log(`✓ Connected to ${env.DB_HOST}:${env.DB_PORT}/${env.DB_NAME} (server ${version})`);

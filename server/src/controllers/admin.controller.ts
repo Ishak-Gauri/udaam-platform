@@ -12,6 +12,7 @@ import {
   requestListQuery,
   categoryBodySchema,
   categoryListQuery,
+  courseFeaturedSchema,
   createUserSchema,
   idParamSchema,
   statusBodySchema,
@@ -55,6 +56,17 @@ export async function setCategoryStatus(req: Request, res: Response) {
   const { id } = idParamSchema.parse(req.params);
   const { isActive } = statusBodySchema.parse(req.body);
   return ok(res, await catalog.toggleCategory(id, isActive, adminId(req), req.ip));
+}
+
+export async function getCourseFeatured(req: Request, res: Response) {
+  const { id } = idParamSchema.parse(req.params);
+  return ok(res, await catalog.getCourseFeatured(id));
+}
+
+export async function setCourseFeatured(req: Request, res: Response) {
+  const { id } = idParamSchema.parse(req.params);
+  const { videoId } = courseFeaturedSchema.parse(req.body);
+  return ok(res, await catalog.setCourseFeatured(id, videoId, adminId(req), req.ip));
 }
 
 export async function deleteCategory(req: Request, res: Response) {
