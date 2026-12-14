@@ -1,6 +1,8 @@
-# Udaan — automatic deploy to the VPS on every push to `main`.
+# Udaan — check every change, deploy only `main`.
 #
-# 1) check  : install + TypeScript check on GitHub (broken code is never deployed)
+#   work on `dev` → push → (check runs) → merge dev into main → push → check + DEPLOY
+#
+# 1) check  : install + TypeScript check (on dev pushes, PRs to main, and main)
 # 2) deploy : SSH into the VPS → git pull → npm install → build → migrations → pm2 restart
 # 3) verify : the site answers on 127.0.0.1:4045
 #
@@ -17,11 +19,13 @@ name: Deploy
 
 on:
   push:
+    branches: [main, dev]
+  pull_request:
     branches: [main]
   workflow_dispatch: {}
 
 concurrency:
-  group: deploy-devacademy
+  group: udaan-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -51,6 +55,8 @@ jobs:
   deploy:
     name: Deploy to VPS
     needs: check
+    # Only pushes (or a manual run) on main deploy; dev and pull requests are only checked.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
