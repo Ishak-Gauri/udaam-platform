@@ -87,10 +87,19 @@ interface ApiBody<T> {
   meta?: { pagination?: { page: number; limit: number; total: number; totalPages: number } };
 }
 
+/**
+ * Server-side data loading. Under `npm run dev` / `npm start` (scripts/run-all.mjs) the website
+ * talks to the API directly on its internal address (API_INTERNAL_URL) instead of going out
+ * through the public port again; otherwise it uses the public API URL.
+ */
+function serverApiUrl() {
+  return (process.env.API_INTERNAL_URL || API_URL).replace(/\/$/, "");
+}
+
 async function getBody<T>(path: string): Promise<ApiBody<T> | undefined> {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, { cache: "no-store", headers: { Accept: "application/json" } });
+    res = await fetch(`${serverApiUrl()}${path}`, { cache: "no-store", headers: { Accept: "application/json" } });
   } catch {
     throw new DataError("Can't reach the video server. Please try again in a moment.");
   }

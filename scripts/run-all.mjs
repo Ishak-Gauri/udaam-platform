@@ -5,17 +5,17 @@
  *   npm run dev     → everything on http://localhost:3000      (WEB_PORT)
  *   npm start       → everything on http://127.0.0.1:4045      (WEB_PORT, production)
  *
- * A small gateway listens on that port: /api/* goes to the API, everything else to the website.
- * The website (Next.js, NEXT_INTERNAL_PORT: 13000 dev / 14045 prod) and the API (PORT in
- * server/.env) only listen on 127.0.0.1 — they are never opened to the outside.
- * (Next.js also refuses some ports such as 4045, which is another reason for the gateway.)
+ * WEB_PORT is the ONLY port you set. A small gateway listens on it: /api/* goes to the API,
+ * everything else to the website. The website (Next.js) and the API each get a free internal
+ * port picked automatically at start, on 127.0.0.1 only — never opened to the outside and
+ * nothing to configure. (Next.js also refuses some ports such as 4045, so it can't listen there itself.)
  *
  * Both parts run side by side; their output is prefixed with [web] / [api].
  * If one part crashes it is restarted after a few seconds — the other keeps running.
  * Ctrl+C (or `pm2 stop`) stops both.
  */
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { dirname, join } from "node:path";
@@ -30,22 +30,26 @@ const nextBin = join(ROOT, "node_modules", "next", "dist", "bin", "next");
 const tsxBin = join(SERVER, "node_modules", "tsx", "dist", "cli.mjs");
 
 const webPort = process.env.WEB_PORT || (mode === "dev" ? "3000" : "4045");
-// Next.js listens here (internal); the gateway listens on webPort.
-const nextPort = process.env.NEXT_INTERNAL_PORT || (mode === "dev" ? "13000" : "14045");
-// Dev: listen on all interfaces like `next dev` does; production: localhost only (behind Nginx).
-const host = process.env.WEB_HOST || (mode === "dev" ? "0.0.0.0" : "127.0.0.1");
+/** A free port on 127.0.0.1, chosen by the operating system. */
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.unref();
+    s.on("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const { port } = s.address();
+      s.close(() => resolve(String(port)));
+    });
+  });
+}
+// Internal ports (127.0.0.1 only), picked once at start; the gateway listens on webPort.
+const nextPort = process.env.NEXT_INTERNAL_PORT || (await freePort());
+const apiPort = process.env.API_INTERNAL_PORT || (await freePort());
+// Dev: all interfaces, IPv4 + IPv6 ("::" — on Windows "localhost" is ::1 first);
+// production: localhost only (behind Nginx).
+const host = process.env.WEB_HOST || (mode === "dev" ? "::" : "127.0.0.1");
 const publicUrl = `http://localhost:${webPort}`;
 
-/** API port = PORT in server/.env (default 5000, like the API itself). */
-function apiPortFromEnv() {
-  try {
-    const m = readFileSync(join(SERVER, ".env"), "utf8").match(/^\s*PORT\s*=\s*"?(\d+)"?/m);
-    return m ? m[1] : "5000";
-  } catch {
-    return "5000";
-  }
-}
-const apiPort = apiPortFromEnv();
 
 const parts = [
   {
@@ -106,7 +110,9 @@ function run(part) {
     ...process.env,
     NODE_ENV: mode === "dev" ? "development" : "production",
     // API: internal only, announced at the public URL
-    ...(part.name === "api" ? { GATEWAY_URL: publicUrl, API_HOST: "127.0.0.1" } : {}),
+    ...(part.name === "api" ? { GATEWAY_URL: publicUrl, API_HOST: "127.0.0.1", API_INTERNAL_PORT: apiPort } : {}),
+    // website: server-side data loading goes straight to the API (no extra hop through the gateway)
+    ...(part.name === "web" ? { API_INTERNAL_URL: `http://127.0.0.1:${apiPort}/api/v1` } : {}),
   };
   const child = spawn(node, part.args, { cwd: part.cwd, env, stdio: ["ignore", "pipe", "pipe"] });
   children.set(part.name, child);
@@ -156,7 +162,11 @@ function startGateway() {
       if (!res.headersSent) res.writeHead(toApi ? 503 : 502, { "content-type": "text/plain; charset=utf-8" });
       res.end(toApi ? "The API is starting or unavailable. Try again in a moment." : "The website is starting. Try again in a moment.");
     });
-    res.on("close", () => upstream.destroy());
+    // Only abort the upstream request if the client went away early — never after a normal finish
+    // (the upstream socket may already be serving another request from the keep-alive pool).
+    res.on("close", () => {
+      if (!res.writableFinished) upstream.destroy();
+    });
     req.pipe(upstream);
   });
   // WebSockets (Next.js dev hot reload) — pass the raw connection through.
@@ -173,13 +183,21 @@ function startGateway() {
     upstream.on("error", () => socket.destroy());
     socket.on("error", () => upstream.destroy());
   });
+  // Keep idle connections open longer than clients/Nginx reuse them (avoids "connection reset" races).
+  gateway.keepAliveTimeout = 65_000;
+  gateway.headersTimeout = 66_000;
+  const announce = () => console.log(`\n  Udaan is running on ${publicUrl}   (website · /admin · /api)\n`);
   gateway.on("error", (err) => {
-    console.error(`✗ Can't listen on ${host}:${webPort} — ${err.message}`);
+    // No IPv6 on this machine: fall back to IPv4 only.
+    if (host === "::" && (err.code === "EAFNOSUPPORT" || err.code === "EADDRNOTAVAIL")) {
+      gateway.listen(Number(webPort), "0.0.0.0");
+      return;
+    }
+    console.error(`✗ Can't listen on port ${webPort} — ${err.message}`);
     process.exit(1);
   });
-  gateway.listen(Number(webPort), host, () =>
-    console.log(`\n  Udaan is running on ${publicUrl}   (website · /admin · /api)\n`),
-  );
+  gateway.once("listening", announce);
+  gateway.listen(Number(webPort), host);
   return gateway;
 }
 

@@ -25,10 +25,12 @@ async function main() {
   const host = process.env.API_HOST || (gatewayUrl ? "127.0.0.1" : undefined);
   const onListen = () =>
     logger.info(
-      gatewayUrl ? `Udaan API ready at ${gatewayUrl}/api/v1` : `Udaan API listening on http://localhost:${env.PORT}/api/v1`,
+      gatewayUrl ? `Udaan API ready at ${gatewayUrl}/api/v1` : `Udaan API listening on http://localhost:${port}/api/v1`,
     );
+  // scripts/run-all.mjs picks a free internal port and passes it here (nothing to configure).
+  const port = Number(process.env.API_INTERNAL_PORT) || env.PORT;
   const app = createApp();
-  const server = host ? app.listen(env.PORT, host, onListen) : app.listen(env.PORT, onListen);
+  const server = host ? app.listen(port, host, onListen) : app.listen(port, onListen);
 
   const shutdown = (signal: string) => {
     logger.info(`${signal} received, shutting down`);

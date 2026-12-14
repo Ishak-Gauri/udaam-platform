@@ -231,7 +231,7 @@ npm run dev        # everything on http://localhost:3000 — website, /admin and
 | Variable | Example | Description |
 | --- | --- | --- |
 | `NODE_ENV` | `development` | `production` on a live server |
-| `PORT` | `5000` | Internal API port (not opened outside; served under `/api` on the website port) |
+| `PORT` | `5000` | Only when the API runs alone. `npm run dev` / `npm start` pick a free internal port themselves |
 | `CLIENT_ORIGIN` | `http://localhost:3000` | Allowed origins (CORS), comma-separated; the first one is the main site |
 | `DB_HOST` / `DB_PORT` | `127.0.0.1` / `3306` | Database server |
 | `DB_NAME` | `udaan_admin_local` | Database name |
@@ -267,7 +267,7 @@ There is a single admin role, `admin` (migrations 013 and 014).
 | --- | --- |
 | `npm run dev` | Website + admin panel + API in development, all on http://localhost:3000 |
 | `npm run build` | Production build of the website and the API |
-| `npm start` | Run everything in production on one port (`WEB_PORT`, default 4045): `/api/*` goes to the API, the rest to the website |
+| `npm start` | Run everything in production on ONE port (`WEB_PORT`, default 4045): `/api/*` goes to the API, the rest to the website |
 | `npm run dev:web` / `start:web` | Website only |
 
 ### API (`server/`)
@@ -377,7 +377,7 @@ sudo certbot --nginx -d dev.academy.udaan.global
 
 - Updates: `bash deploy/deploy.sh` (pull, install, build, migrations, reload).
 - Set `.env.production` (`NEXT_PUBLIC_API_URL`) and `server/.env` (`CLIENT_ORIGIN`, `API_PUBLIC_URL`) to the real domain **before** you build.
-- The whole system answers on one port (4045). Next.js itself runs on an internal port (14045), because it refuses to listen on 4045.
+- The whole system answers on one port (4045). The website and the API use free internal ports on 127.0.0.1, picked automatically — nothing else to configure.
 - Back up the database and the `server/uploads` folder regularly.
 - For a step-by-step guide on another XAMPP machine, see [`server/DEPLOY-XAMPP.md`](server/DEPLOY-XAMPP.md).
 
