@@ -19,7 +19,8 @@ export function Logo({ className, width = 120, priority, href = "/" }: LogoProps
       alt="Udaan — Beyond Ambition"
       width={width}
       height={Math.round(width * 0.5)}
-      priority={priority}
+      // The logo is always at the top of the page: load it right away (also fixes the LCP warning).
+      {...(priority ? { priority: true } : { loading: "eager" as const })}
       // Width comes from a CSS variable so responsive classes (e.g. sm:w-[200px]) can override it.
       className={`h-auto w-(--logo-w) ${className ?? ""}`}
       style={{ "--logo-w": `${width}px`, height: "auto" } as CSSProperties}

@@ -12,8 +12,10 @@ export function createApp() {
   const app = express();
 
   app.disable("x-powered-by");
-  // Behind Nginx in production: trust the first proxy so req.ip and rate limits use the real client IP.
-  if (isProd) app.set("trust proxy", 1);
+  // Trust ONE proxy hop so req.ip and rate limits use the real client IP:
+  //  - production: Nginx → gateway (scripts/run-all.mjs keeps Nginx's X-Forwarded-For as it is)
+  //  - `npm run dev`: the one-port gateway (it sets GATEWAY_URL and X-Forwarded-For)
+  if (isProd || process.env.GATEWAY_URL) app.set("trust proxy", 1);
 
   app.use(
     helmet({
