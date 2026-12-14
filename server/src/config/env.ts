@@ -1,4 +1,19 @@
 import { z } from "zod";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+
+// Load server/.env when the app is started WITHOUT --env-file
+// (e.g. cPanel "Setup Node.js App" / Passenger, or `node dist/server.js`).
+// Needs Node 20.12+ (process.loadEnvFile). Keep the same values in only one place (.env OR cPanel variables).
+const envFile = resolve(process.cwd(), ".env");
+const loadEnvFile = (process as unknown as { loadEnvFile?: (path: string) => void }).loadEnvFile;
+if (existsSync(envFile) && typeof loadEnvFile === "function") {
+  try {
+    loadEnvFile(envFile);
+  } catch {
+    /* unreadable .env: fall back to the process environment */
+  }
+}
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
